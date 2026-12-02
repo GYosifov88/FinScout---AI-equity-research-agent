@@ -1,0 +1,19 @@
+from typing import Any, Literal, TypedDict
+
+Status = Literal["running", "completed", "completed_with_warnings", "failed"]
+
+
+class ResearchState(TypedDict, total=False):
+    ticker: str
+    as_of_date: str
+    plan: list[str]
+    market_data: dict[str, Any]
+    filings: list[dict[str, Any]]
+    retrieved: list[dict[str, Any]]
+    draft: str
+    critique: dict[str, Any]
+    revision_count: int
+    final_report: str
+    sources: list[str]
+    status: Status
+    errors: list[str]

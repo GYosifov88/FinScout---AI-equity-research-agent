@@ -1,0 +1,53 @@
+import uuid
+from contextlib import asynccontextmanager
+from datetime import date
+
+from fastapi import FastAPI, Request
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+from app.api.schemas import ResearchRequest, ResearchResponse
+from app.config import get_settings
+from app.graph.graph import build_graph
+from app.storage.db import open_db
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    db = await open_db(settings.db_path)
+    async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
+        app.state.db = db
+        app.state.graph = build_graph(saver)
+        yield
+    await db.close()
+
+
+app = FastAPI(title="FinScout", lifespan=lifespan)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post("/research", response_model=ResearchResponse)
+async def research(req: ResearchRequest, request: Request):
+    """S0 stub, synchronous. S3 turns this into 202 + run_id + polling."""
+    run_id = uuid.uuid4().hex
+    cfg = {"configurable": {"thread_id": run_id}}
+    out = await request.app.state.graph.ainvoke(
+        {"ticker": req.ticker, "as_of_date": date.today().isoformat()}, cfg
+    )
+    db = request.app.state.db
+    await db.execute(
+        "INSERT INTO runs (run_id, ticker, status, report) VALUES (?, ?, ?, ?)",
+        (run_id, req.ticker, out["status"], out["final_report"]),
+    )
+    await db.commit()
+    return ResearchResponse(
+        run_id=run_id,
+        ticker=req.ticker,
+        status=out["status"],
+        report=out["final_report"],
+        sources=out["sources"],
+    )

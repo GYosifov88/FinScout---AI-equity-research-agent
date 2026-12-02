@@ -1,0 +1,27 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    openai_api_key: str = ""
+    edgar_user_agent: str = ""
+    fred_api_key: str = ""
+    model_cheap: str = "gpt-6-luna"
+    model_fallback: str = "gpt-5.6-luna"
+    model_flagship: str = "gpt-6.1-sol"
+    max_revisions: int = 2
+    api_key: str = ""
+    data_dir: Path = Path("data")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "finscout.sqlite"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -37,7 +37,8 @@ class PriceStats(BaseModel):
     high_52w_close: float | None = None
     low_52w_close: float | None = None
     avg_daily_volume_3m: float | None = None
-    monthly_closes: dict[str, float] = Field(default_factory=dict)  # "YYYY-MM" -> close; last = to date
+    # "YYYY-MM" -> close; the latest month is to date
+    monthly_closes: dict[str, float] = Field(default_factory=dict)
 
 
 class KeyStats(BaseModel):

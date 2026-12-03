@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_fallback: str = "gpt-5.6-luna"
     model_flagship: str = "gpt-6.1-sol"
     max_revisions: int = 2
+    market_timeout_s: float = 30.0
     api_key: str = ""
     data_dir: Path = Path("data")
 

@@ -9,6 +9,12 @@ from app.api.schemas import ResearchRequest, ResearchResponse
 from app.config import get_settings
 from app.graph.graph import build_graph
 from app.storage.db import open_db
+from app.tools.market import MarketDataProvider
+from app.tools.yfinance_provider import YFinanceProvider
+
+
+def make_market_provider() -> MarketDataProvider:
+    return YFinanceProvider(timeout_s=get_settings().market_timeout_s)
 
 
 @asynccontextmanager
@@ -17,7 +23,7 @@ async def lifespan(app: FastAPI):
     db = await open_db(settings.db_path)
     async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
         app.state.db = db
-        app.state.graph = build_graph(saver)
+        app.state.graph = build_graph(make_market_provider(), saver)
         yield
     await db.close()
 
@@ -50,4 +56,5 @@ async def research(req: ResearchRequest, request: Request):
         status=out["status"],
         report=out["final_report"],
         sources=out["sources"],
+        errors=out.get("errors", []),
     )

@@ -21,3 +21,4 @@ class ResearchResponse(BaseModel):
     status: str
     report: str
     sources: list[str]
+    errors: list[str]

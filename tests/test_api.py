@@ -1,12 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.main import app
+from app.api import main
+from tests.fakes import provider
 
 
 @pytest.fixture
-def client():
-    with TestClient(app) as c:
+def client(monkeypatch):
+    monkeypatch.setattr(main, "make_market_provider", provider)  # no network in tests
+    with TestClient(main.app) as c:
         yield c
 
 
@@ -20,6 +22,9 @@ def test_research_stub(client):
     body = r.json()
     assert body["ticker"] == "AAPL"
     assert "not financial advice" in body["report"].lower()
+    assert body["status"] == "completed"
+    assert body["sources"] == ["https://finance.yahoo.com/quote/AAPL"]
+    assert body["errors"] == []
 
 
 @pytest.mark.parametrize("bad", ["", "TOOLONGTICKER", "AA PL", "../x"])

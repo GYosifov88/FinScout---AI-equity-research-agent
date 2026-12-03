@@ -1,0 +1,159 @@
+# FinScout: implementation plan (S0–S4)
+
+_Approved 2026-12-02. Status updated 2026-12-03._
+
+FinScout turns a ticker into a cited equity thesis through a LangGraph self-critique loop, served by FastAPI and orchestrated by n8n. It is a learning project: no trades, no personal advice, no real-time data. The requirements are in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md).
+
+Work goes one feature branch at a time, with a stop for review at the end of each.
+
+## Status
+
+| Step | State |
+|---|---|
+| `chore/untrack-venv` | Done, in `main` |
+| S0: scaffold | Done, in `main` |
+| S1: data tools + RAG | Next |
+| S2: reasoning loop | Not started |
+| S3: serve + automate | Not started |
+| S4: stretch | Not started |
+
+Live OpenAI access to the configured models has to be confirmed with `uv run python scripts/check_openai.py`.
+
+## Decisions
+
+- The API runs on the **local PC behind a tunnel**; n8n stays on Hostinger.
+- **Async jobs:** `POST /research` returns 202 + `run_id`; n8n polls `GET /research/{run_id}`. This differs from the brief's synchronous call.
+- Reports and digest are in **English**.
+- `.venv` was untracked with a normal commit, so it remains in git history.
+- Dependencies are managed with uv (`pyproject.toml` + `uv.lock`).
+
+## Models
+
+Standard-tier prices from OpenAI's pricing page, checked 2026-12-02.
+
+| Model | $/1M input | $/1M output | Use |
+|---|---|---|---|
+| gpt-6-luna | 0.10 | 0.50 | planner, first draft (default) |
+| gpt-5.6-luna | 0.20 | 1.20 | fallback, set through env |
+| gpt-6.1-sol | 2.00 | 10.00 | critic, revisions |
+
+Model names are configurable in `.env`.
+
+## S0: scaffold (done)
+
+- `app/config.py`: settings from env, including `MAX_REVISIONS=2` and `DATA_DIR`.
+- `app/graph/`: full research state, stub `planner → finalize` graph with the disclaimer.
+- `app/llm/models.py`: `get_model(role)` factory.
+- `app/storage/db.py`: `runs` table. The API opens `AsyncSqliteSaver` in its lifespan.
+- `app/api/`: `/health` and a synchronous stub `/research` (replaced in S3).
+- `scripts/check_openai.py`, and tests for the graph, API and checkpointer.
+
+Check it with:
+
+```powershell
+uv sync
+uv run ruff check .
+uv run pytest
+uv run python scripts/check_openai.py      # needs OPENAI_API_KEY in .env
+uv run uvicorn app.api.main:app --port 8000
+```
+
+## S1: data tools + RAG
+
+New dependencies: yfinance, httpx (runtime), beautifulsoup4, lxml, tenacity, chromadb, sentence-transformers.
+
+- **`feat/s1-market-data`**: `MarketDataProvider` protocol + yfinance implementation, run in `asyncio.to_thread`. Pydantic snapshot; missing values stay null.
+- **`feat/s1-edgar`**: ticker → CIK, submissions, latest 10-K/10-Q, XBRL company facts (the authoritative source for fundamentals), MD&A and Risk Factors extraction with whole-document fallback. Throttled below 10 req/s, backoff, SQLite cache keyed by accession number.
+- **`feat/s1-rag`**: bge-small + Chroma, deterministic chunk IDs, filter by ticker and accession, source metadata on every passage.
+
+**Done when:** one live ticker returns data, filings and cited passages, and a second run makes no filing downloads. Unit tests use saved fixtures.
+
+ETFs and 20-F/40-F filers get a clear "unsupported" result. The MVP accepts only today's `as_of_date`, because yfinance key stats have no history.
+
+## S2: reasoning loop
+
+- **`feat/s2-analyst`**: real planner; structured thesis where each claim lists evidence IDs. Python precomputes all derived figures (growth, margins).
+- **`feat/s2-critic-loop`**: a **deterministic number checker** (value, unit, period, rounding tolerance against the cited evidence) runs first, then the LLM critic checks coverage and overclaiming. The LLM cannot overrule a checker failure.
+
+Routing:
+
+- Pass → `finalize`.
+- Fail → `analyst` with the feedback.
+- Data gap → `fetch_filings` with the critic's specific request.
+- Every loop increments the same `revision_count`.
+- At the cap, finalize as `completed_with_warnings`, remove unverified numeric claims and list the open issues.
+
+**Done when:** tests cover pass, one revision, data gap, cap reached, and a planted fake number being caught.
+
+## S3: serve + automate
+
+- **`feat/s3-api`**: async job endpoints, `X-API-Key`, ticker validation, run timeout, concurrency 1, same-day result reuse, interrupted runs marked failed on startup.
+- **`feat/s3-n8n`**: exported workflow JSON without credentials.
+  - Workflow A: weekdays 08:00 Europe/Sofia, watchlist digest, Telegram, Sheet run log.
+  - Workflow B: on demand from Telegram.
+  - Both poll for the result with a maximum number of attempts.
+- **Tunnel:** Tailscale Funnel, for a stable HTTPS URL without owning a domain. Re-check its terms and setup at the start of S3. Uvicorn binds to 127.0.0.1.
+- **PC offline:** n8n calls `/health` first and sends "FinScout offline" instead of failing silently.
+
+**Done when:** both workflows deliver to Telegram, and the offline path is tested.
+
+## S4: stretch
+
+- **`feat/s4-hitl`**: `interrupt` before `finalize`, resume endpoint.
+- **`feat/s4-fred`**: macro series as evidence.
+- **`feat/s4-evals`**: golden questions, number-integrity rate, cost per run.
+- **`feat/s4-docker`**: Compose with CPU-only torch; also the path off the local PC.
+
+## Repo structure and module boundaries
+
+The brief's layout, plus `app/config.py`, `app/verification/` (number checker, S2) and `scripts/`.
+
+| Module | Owns | Must not |
+|---|---|---|
+| `app/api` | HTTP, auth, job lifecycle | contain reasoning |
+| `app/graph` | state, nodes, routing | call yfinance or EDGAR directly |
+| `app/tools` | external data → Pydantic | call LLMs |
+| `app/llm` | model factory, prompt files | know about HTTP |
+| `app/verification` | pure number checks | use network or LLMs |
+| `app/storage` | runs, cache, checkpointer | know the graph's logic |
+| `n8n` | schedule, delivery | hold LLM logic |
+
+Checkpointed state holds references and compact data; raw filings stay in the cache.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| yfinance breaks | Provider interface, fixtures; degraded report from EDGAR with a stated gap |
+| EDGAR limits or layout changes | User-Agent, throttle, backoff, cache, section fallback |
+| Invented numbers | Evidence IDs, deterministic checker, removal at the cap |
+| Prompt injection in filings | Passages treated as data; no node has side-effecting tools |
+| Cost | Luna by default, revision cap 2, token limits, usage stored per run |
+| PC off or asleep | Health check + offline alert; Docker path in S4 |
+| Public tunnel URL | API key, input validation, concurrency 1 |
+| Project path has spaces and `—` | `DATA_DIR` can move SQLite and Chroma to a plain path; tested in S1 |
+
+**Rough cost per report** (estimate, assuming 12k input + 3k output tokens per call; measured in S2):
+
+- A `gpt-6.1-sol` call is about $0.054, a luna call under $0.003.
+- First-pass success (one critic) is about **$0.06**.
+- Worst case (three critic calls and two revisions) is about **$0.28**.
+
+## Git workflow
+
+Never commit directly to `main`. Use conventional commit messages (`feat:`, `fix:`, `chore:`, `docs:`).
+
+```powershell
+git switch main; git pull --ff-only
+git switch -c feat/<name>
+# small commits, then:
+uv run ruff check . ; uv run pytest
+git push -u origin feat/<name>
+# open a PR on github.com → review → squash merge, delete the remote branch
+git switch main; git pull --ff-only
+git branch -D feat/<name>              # only after confirming the PR merged
+```
+
+`-D` rather than the brief's `-d`: after a squash merge, git may not recognise the branch as merged.
+
+Branch order: `s1-market-data` → `s1-edgar` → `s1-rag` → `s2-analyst` → `s2-critic-loop` → `s3-api` → `s3-n8n` → `s4-*`.

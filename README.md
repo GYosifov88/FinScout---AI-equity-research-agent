@@ -13,4 +13,9 @@ Educational project, **not financial advice**. See [PROJECT_BRIEF.md](PROJECT_BR
 
 Then: `GET http://localhost:8000/health`, `POST http://localhost:8000/research {"ticker":"AAPL"}`.
 
-Status: S0 scaffold. `/research` is a stub (planner -> finalize) until S2.
+Check live market data for one ticker:
+
+    uv run python scripts/fetch_market.py AAPL
+
+Status: S1 in progress. The graph is `planner -> market_data -> finalize`; the report is a stub until S2.
+Market data comes from Yahoo Finance (unofficial), uses completed daily bars only, and covers company shares.

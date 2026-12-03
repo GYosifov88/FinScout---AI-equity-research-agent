@@ -12,7 +12,7 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 |---|---|
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
-| S1: data tools + RAG | Next |
+| S1: data tools + RAG | `feat/s1-market-data` built; EDGAR and RAG remain |
 | S2: reasoning loop | Not started |
 | S3: serve + automate | Not started |
 | S4: stretch | Not started |

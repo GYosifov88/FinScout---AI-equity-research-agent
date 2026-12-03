@@ -67,7 +67,7 @@ class YFinanceProvider:
         quote_type = info.get("quoteType")
         if quote_type and quote_type != "EQUITY":
             raise UnsupportedSecurity(
-                f"{ticker} is a {quote_type}; only company shares are supported"
+                f"{ticker} has type {quote_type}; only company shares are supported"
             )
 
         history: pd.DataFrame = handle.history(period="2y", interval="1d", auto_adjust=False)

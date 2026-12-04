@@ -9,7 +9,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-SectionName = Literal["risk_factors", "mdna", "full_document"]
+SectionName = Literal["business", "risk_factors", "mdna", "full_document"]
 
 
 class FilingsError(Exception):

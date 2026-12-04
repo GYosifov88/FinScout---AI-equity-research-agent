@@ -38,7 +38,7 @@ async def test_graph_puts_market_data_and_source_in_state(build_graph):
     passage = out["retrieved"][0]
     assert passage["accession"] == ANNUAL
     assert passage["url"] in out["sources"]
-    assert passage["section"] in {"risk_factors", "mdna"}
+    assert passage["section"] in {"business", "risk_factors", "mdna"}
     assert "Retrieved passages:\n1. " in out["final_report"]
     assert "Last close: 350.95 USD on 2026-12-02" in out["final_report"]
     assert DISCLAIMER in out["final_report"]

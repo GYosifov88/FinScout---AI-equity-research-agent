@@ -1,4 +1,4 @@
-"""Pure text extraction: filing HTML -> Risk Factors and MD&A, else the whole document."""
+"""Pure text extraction: filing HTML -> Business, Risk Factors and MD&A, else the whole document."""
 
 import re
 import warnings
@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 from app.tools.filings import Section, SectionName
 
 # Bump when extraction changes, so cached filings are parsed again.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 _BREAK = chr(0xE000)  # private-use code point marking a block boundary
 _SPACES = " \t\r\n\f\v" + chr(0xA0) + chr(0x200B)  # includes no-break and zero-width space
@@ -52,6 +52,14 @@ class _Spec:
 
 _SPECS: dict[str, list[_Spec]] = {
     "10-K": [
+        # Some filers combine it with properties: "Items 1 and 2. Business and Properties".
+        _Spec(
+            "business",
+            "Item 1. Business",
+            rf"items?\s*1{_SEP}(?:(?:and|&)\s*2{_SEP})?business\b",
+            r"item\s*(?:1a|1b|1c|2|3)\b",
+            2000,
+        ),
         _Spec(
             "risk_factors",
             "Item 1A. Risk Factors",

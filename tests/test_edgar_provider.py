@@ -33,7 +33,7 @@ async def test_bundle_from_recorded_responses(tmp_path):
     assert annual.url == (
         "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm"
     )
-    assert [s.name for s in annual.sections] == ["risk_factors", "mdna"]
+    assert [s.name for s in annual.sections] == ["business", "risk_factors", "mdna"]
     assert bundle.facts.metrics["revenue"].annual[-1].value == 478_834_000_000
     assert bundle.warnings == []
     assert len(sec.requests) == 4  # tickers, submissions, 10-K, company facts
@@ -63,7 +63,7 @@ async def test_document_text_comes_from_the_cache(tmp_path):
     before = len(sec.requests)
     document = await provider.get_document(ANNUAL)
     assert document.form == "10-K"
-    assert "Risk paragraph 29" in document.sections[0].text
+    assert "Business paragraph 29" in document.sections[0].text
     assert len(sec.requests) == before
     with pytest.raises(FilingsNotFound):
         await provider.get_document("0000000000-00-000000")

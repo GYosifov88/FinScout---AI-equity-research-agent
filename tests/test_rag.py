@@ -5,6 +5,8 @@ import pytest
 from app.tools.filings import FilingDocument, Section
 from app.tools.rag import ChromaRetriever
 from app.tools.retrieval import RetrievalError
+from tests.edgar_fakes import edgar_provider
+from tests.edgar_fixtures import ANNUAL
 from tests.rag_fakes import WordHashEmbedder
 
 SUPPLY = "Our suppliers in Asia may fail to deliver components."
@@ -41,6 +43,15 @@ async def test_passages_carry_source_metadata(tmp_path):
     assert passage.questions == ["Which suppliers may fail?"]
     assert 0 < passage.score <= 1
     assert passage.id.startswith("AAPL:a-10k:risk_factors:00000:")
+
+
+async def test_extracted_business_section_is_indexed_and_retrievable(tmp_path):
+    provider = edgar_provider(tmp_path)
+    await provider.get_filings("AAPL")
+    r = retriever(tmp_path)
+    await r.index("AAPL", await provider.get_document(ANNUAL))
+    found = await r.search("AAPL", [ANNUAL], ["business paragraph"], k=1)
+    assert [(p.section, p.section_title) for p in found] == [("business", "Item 1. Business")]
 
 
 async def test_second_run_embeds_nothing_and_keeps_ids(tmp_path):

@@ -127,9 +127,15 @@ async def test_unknown_ticker_and_dotted_share_class(tmp_path):
         if r["ticker"] == "BRK-B"
     )
     sec = FakeSec()
-    with pytest.raises(FilingsNotFound):  # no fixture beyond the lookup
+    with pytest.raises(FilingsError):  # no fixture beyond the lookup
         await edgar_provider(tmp_path, sec).get_filings("BRK.B")
     assert f"{cik:010d}" in sec.urls[-1]
+
+
+async def test_sec_404_is_an_outage_not_an_unknown_ticker(tmp_path):
+    with pytest.raises(FilingsError) as e:
+        await edgar_provider(tmp_path, FakeSec({"submissions": 404})).get_filings("AAPL")
+    assert not isinstance(e.value, FilingsNotFound)
 
 
 async def test_one_failed_document_leaves_the_other(tmp_path):

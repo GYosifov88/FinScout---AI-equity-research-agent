@@ -2,7 +2,7 @@ import httpx
 import pytest
 
 from app.tools.edgar_client import EdgarClient, RateLimiter
-from app.tools.filings import FilingsError, FilingsNotFound
+from app.tools.filings import FilingsError
 
 USER_AGENT = "FinScout tests test@example.org"
 URL = "https://data.sec.gov/x"
@@ -59,12 +59,10 @@ async def test_gives_up_after_four_attempts():
     assert sleeps == [1, 2, 4]
 
 
-@pytest.mark.parametrize(
-    "status, error", [(404, FilingsNotFound), (403, FilingsError), (301, FilingsError)]
-)
-async def test_other_statuses_are_not_retried(status, error):
+@pytest.mark.parametrize("status", [404, 403, 301])
+async def test_other_statuses_are_not_retried(status):
     c, seen, _ = client(httpx.Response(status))
-    with pytest.raises(error):
+    with pytest.raises(FilingsError):
         await c.get(URL)
     assert len(seen) == 1
 

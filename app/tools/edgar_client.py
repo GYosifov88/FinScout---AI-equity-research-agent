@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 import httpx
 from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, stop_after_attempt
 
-from app.tools.filings import FilingsError, FilingsNotFound
+from app.tools.filings import FilingsError
 
 MIN_INTERVAL_S = 0.125  # 8 requests/s; SEC allows 10
 MAX_ATTEMPTS = 4
@@ -102,8 +102,6 @@ class EdgarClient:
         status = response.status_code
         if status == 429 or status >= 500:
             raise _Retryable(f"HTTP {status} for {url}", _retry_after(response))
-        if status == 404:
-            raise FilingsNotFound(f"SEC has no resource at {url}")
         if status == 403:
             # SEC blocks for minutes at a time, so retrying now would only prolong it.
             raise FilingsError("SEC refused the request (403): check EDGAR_USER_AGENT or wait")

@@ -12,7 +12,7 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 |---|---|
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
-| S1: data tools + RAG | Market data and EDGAR in `main`; `feat/s1-rag` built, awaiting review |
+| S1: data tools + RAG | Market data, EDGAR and RAG in `main`; addition `feat/s1-business` built, awaiting review |
 | S2: reasoning loop | Not started |
 | S3: serve + automate | Not started |
 | S4: stretch | Not started |
@@ -67,6 +67,20 @@ New dependencies: yfinance, httpx (runtime), beautifulsoup4, lxml, tenacity, chr
 - **`feat/s1-rag`**: bge-small + Chroma, deterministic chunk IDs, filter by ticker and accession, source metadata on every passage.
 
 **Done when:** one live ticker returns data, filings and cited passages, and a second run makes no filing downloads. Unit tests use saved fixtures.
+
+### Addition: Item 1, Business (`feat/s1-business`)
+
+Not in the original S1 plan, which extracted only MD&A and Risk Factors. Added so that the S2 analyst has filing text for what the company does.
+
+- 10-K only (Item 1 of a 10-Q is the financial statements). The combined "Items 1 and 2. Business and Properties" heading is recognised.
+- Same rules as the other sections: heading patterns, a 2,000-character minimum, and the whole document when the section cannot be located.
+- `PARSER_VERSION` is 2, so cached filings are parsed again without a download, and the next run embeds the new passages.
+- Passages are indexed and retrieved like any other section. The planner's "What products and services does the company sell?" question needed no change.
+
+Checked offline on the cached 10-Ks (2026-12-04):
+
+- Business extracted for AAPL, MSFT, KO, JPM and Berkshire. Intel does not use the standard headings and gets the whole document, as before.
+- For AAPL, MSFT and KO, all four passages retrieved for that question came from Business. Retrieval was not checked for JPM, Berkshire or Intel.
 
 ETFs and 20-F/40-F filers get a clear "unsupported" result. The MVP accepts only today's `as_of_date`, because yfinance key stats have no history.
 
@@ -156,4 +170,4 @@ git branch -D feat/<name>              # only after confirming the PR merged
 
 `-D` rather than the brief's `-d`: after a squash merge, git may not recognise the branch as merged.
 
-Branch order: `s1-market-data` → `s1-edgar` → `s1-rag` → `s2-analyst` → `s2-critic-loop` → `s3-api` → `s3-n8n` → `s4-*`.
+Branch order: `s1-market-data` → `s1-edgar` → `s1-rag` → `s1-business` → `s2-analyst` → `s2-critic-loop` → `s3-api` → `s3-n8n` → `s4-*`.

@@ -32,7 +32,7 @@ and report are stubs until S2.
 
 - **Market data:** Yahoo Finance (unofficial), completed daily bars only, company shares.
 - **Filings:** SEC EDGAR, latest 10-K plus a newer 10-Q if there is one. 20-F/40-F filers are unsupported.
-  Risk Factors and MD&A are extracted by their "Item" headings; filers that do not use them
+  Business (10-K only), Risk Factors and MD&A are extracted by their "Item" headings; filers that do not use them
   (or incorporate a section by page reference) also get the whole document.
 - **Fundamentals:** SEC XBRL company facts, as reported. Each value carries its period, tag and accession.
 - **Cache:** `DATA_DIR/cache.sqlite`. Filing documents are kept for good; SEC's index and facts JSON for

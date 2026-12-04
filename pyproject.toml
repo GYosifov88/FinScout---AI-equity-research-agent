@@ -15,13 +15,16 @@ dependencies = [
     "aiosqlite>=0.22,<1",
     "yfinance>=1.8,<2",
     "pandas>=2.2",
+    "httpx>=0.29,<1",
+    "beautifulsoup4>=4.13,<5",
+    "lxml>=6,<7",
+    "tenacity>=9,<10",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2,<10",
     "pytest-asyncio>=1.0",
-    "httpx>=0.29,<1",
     "ruff>=0.17,<1",
 ]
 

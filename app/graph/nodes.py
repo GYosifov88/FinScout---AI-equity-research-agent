@@ -1,6 +1,12 @@
 from datetime import date
 
 from app.graph.state import ResearchState
+from app.tools.filings import (
+    FilingsError,
+    FilingsNotFound,
+    FilingsProvider,
+    UnsupportedFiler,
+)
 from app.tools.market import (
     MarketDataError,
     MarketDataProvider,
@@ -47,6 +53,28 @@ def make_market_data_node(provider: MarketDataProvider):
     return market_data
 
 
+def make_fetch_filings_node(provider: FilingsProvider):
+    async def fetch_filings(state: ResearchState) -> dict:
+        errors = state.get("errors", [])
+        try:
+            bundle = await provider.get_filings(state["ticker"])
+        except (FilingsNotFound, UnsupportedFiler) as e:
+            return {"status": "failed", "errors": [*errors, str(e)]}
+        except FilingsError as e:
+            return {"errors": [*errors, f"filings unavailable: {e}"]}
+        sources = [*state.get("sources", []), *(f.url for f in bundle.filings)]
+        update = {
+            "filings": [f.model_dump(mode="json") for f in bundle.filings],
+            "errors": [*errors, *(f"filings: {w}" for w in bundle.warnings)],
+        }
+        if bundle.facts and bundle.facts.metrics:
+            update["company_facts"] = bundle.facts.model_dump(mode="json")
+            sources.append(bundle.facts.source_url)
+        return {**update, "sources": sources}
+
+    return fetch_filings
+
+
 def finalize(state: ResearchState) -> dict:
     """S0/S1 stub report: S2 replaces the body with the reviewed thesis."""
     errors = state.get("errors", [])
@@ -64,6 +92,14 @@ def finalize(state: ResearchState) -> dict:
                 f"Last close: {price['last_close']:.2f} {market.get('currency') or ''} "
                 f"on {price['last_close_date']} [{market['source']}]"
             )
+        for filing in state.get("filings", []):
+            sections = ", ".join(s["name"] for s in filing["sections"])
+            lines.append(
+                f"{filing['form']} for {filing['report_date']}, filed {filing['filing_date']} "
+                f"(sections: {sections}) [{filing['url']}]"
+            )
+        if facts := state.get("company_facts"):
+            lines.append(f"XBRL fundamentals: {len(facts['metrics'])} metrics [SEC company facts]")
     if errors:
         lines.append("Issues:\n" + "\n".join(f"- {e}" for e in errors))
     lines.append(f"_{DISCLAIMER}_")

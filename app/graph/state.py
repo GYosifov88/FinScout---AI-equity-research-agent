@@ -8,7 +8,8 @@ class ResearchState(TypedDict, total=False):
     as_of_date: str
     plan: list[str]
     market_data: dict[str, Any]
-    filings: list[dict[str, Any]]
+    filings: list[dict[str, Any]]  # references only; document text stays in the cache
+    company_facts: dict[str, Any]  # XBRL values, authoritative for fundamentals
     retrieved: list[dict[str, Any]]
     draft: str
     critique: dict[str, Any]

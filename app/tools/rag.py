@@ -16,6 +16,8 @@ from app.tools.retrieval import Passage, RetrievalError
 
 WRITE_BATCH = 64  # progress is saved after each batch, so an interrupted run resumes
 OVERFETCH = 3  # a 10-Q often repeats 10-K text; fetch extra to still return k after dedup
+SHINGLE_WORDS = 5
+DUPLICATE_OVERLAP = 0.7  # share of the shorter passage's word runs found in the other
 
 
 def _collection_name(model: str) -> str:
@@ -27,6 +29,34 @@ def _chunk_id(ticker: str, accession: str, chunk: Chunk) -> str:
     """Deterministic, and changes with the text, so changed parsing is re-embedded."""
     digest = hashlib.sha256(chunk.text.encode()).hexdigest()[:12]
     return f"{ticker}:{accession}:{chunk.section}:{chunk.index:05d}:{digest}"
+
+
+def _shingles(text: str) -> set[tuple[str, ...]]:
+    words = text.lower().split()
+    last = max(len(words) - SHINGLE_WORDS, 0)
+    return {tuple(words[i : i + SHINGLE_WORDS]) for i in range(last + 1)}
+
+
+def _same_text(a: str, b: str) -> bool:
+    """True for repeats with small edits or shifted chunk boundaries."""
+    first, second = _shingles(a), _shingles(b)
+    return len(first & second) >= DUPLICATE_OVERLAP * min(len(first), len(second))
+
+
+def _merge(selected: list[Passage], hit: Passage, limit: int | None = None) -> None:
+    """Adds `hit`, or folds it into the passage it repeats, keeping the newer filing's wording."""
+    for i, kept in enumerate(selected):
+        if _same_text(kept.text, hit.text):
+            winner = hit if hit.report_date > kept.report_date else kept
+            selected[i] = winner.model_copy(
+                update={
+                    "score": max(kept.score, hit.score),
+                    "questions": list(dict.fromkeys([*kept.questions, *hit.questions])),
+                }
+            )
+            return
+    if limit is None or len(selected) < limit:
+        selected.append(hit)
 
 
 class ChromaRetriever:
@@ -115,7 +145,7 @@ class ChromaRetriever:
             where={"$and": [{"ticker": ticker}, {"accession": {"$in": accessions}}]},
             include=["documents", "metadatas", "distances"],
         )
-        found: dict[str, Passage] = {}  # keyed by normalised text
+        found: list[Passage] = []
         for question, ids, texts, metadatas, distances in zip(
             questions,
             result["ids"],
@@ -124,26 +154,10 @@ class ChromaRetriever:
             result["distances"],
             strict=True,
         ):
-            hits = [
-                Passage(id=i, text=text, score=1 - distance, questions=[question], **metadata)
-                for i, text, metadata, distance in zip(
-                    ids, texts, metadatas, distances, strict=True
-                )
-            ]
-            # Of identical text in two filings, prefer the newer one.
-            hits.sort(key=lambda p: (round(p.score, 4), p.report_date), reverse=True)
-            taken: set[str] = set()
-            for passage in hits:
-                key = " ".join(passage.text.split()).lower()
-                if key in taken:
-                    continue
-                taken.add(key)
-                if key not in found:
-                    found[key] = passage
-                else:
-                    kept = found[key]
-                    kept.questions.append(question)
-                    kept.score = max(kept.score, passage.score)
-                if len(taken) == k:
-                    break
-        return list(found.values())
+            best: list[Passage] = []  # in order of similarity
+            for i, text, metadata, distance in zip(ids, texts, metadatas, distances, strict=True):
+                hit = Passage(id=i, text=text, score=1 - distance, questions=[question], **metadata)
+                _merge(best, hit, limit=k)
+            for passage in best:
+                _merge(found, passage)
+        return found

@@ -90,6 +90,23 @@ async def test_repeated_text_appears_once_from_the_newer_filing(tmp_path):
     assert next(p for p in found if p.text == SUPPLY).questions == ["suppliers fail", "margin"]
 
 
+async def test_lightly_edited_repeat_keeps_the_newer_wording(tmp_path):
+    old = (
+        "A material part of our business involves cloud services, and we and our competitors "
+        "continue to devote significant resources to developing them for many kinds of devices "
+        "in markets where pricing and adoption remain uncertain."
+    )
+    new = old.replace("uncertain.", "unpredictable.")
+    r = retriever(tmp_path)
+    await r.index("AAPL", document(risk=old))
+    await r.index("AAPL", document("a-10q", "10-Q", "2026-03-31", risk=new, mdna="Margin fell."))
+    # Worded to match the older passage best.
+    found = await r.search("AAPL", ["a-10k", "a-10q"], ["cloud pricing remain uncertain"], k=3)
+    [repeated] = [p for p in found if p.section == "risk_factors"]
+    assert (repeated.accession, repeated.text) == ("a-10q", new)
+    assert len(found) == 3  # the freed slot goes to another passage
+
+
 async def test_works_in_a_path_with_spaces_and_dash(tmp_path):
     r = retriever(tmp_path / "n8n automations" / "FinScout \u2014 data")
     await r.index("AAPL", document())

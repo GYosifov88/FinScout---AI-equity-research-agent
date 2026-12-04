@@ -15,12 +15,17 @@ class Settings(BaseSettings):
     model_flagship: str = "gpt-6.1-sol"
     max_revisions: int = 2
     market_timeout_s: float = 30.0
+    edgar_timeout_s: float = 180.0
     api_key: str = ""
     data_dir: Path = Path("data")
 
     @property
     def db_path(self) -> Path:
         return self.data_dir / "finscout.sqlite"
+
+    @property
+    def cache_db_path(self) -> Path:
+        return self.data_dir / "cache.sqlite"
 
 
 @lru_cache

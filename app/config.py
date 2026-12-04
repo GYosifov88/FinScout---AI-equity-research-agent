@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     max_revisions: int = 2
     market_timeout_s: float = 30.0
     edgar_timeout_s: float = 180.0
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    retrieval_top_k: int = 4  # passages per research question
+    rag_timeout_s: float = 600.0
     api_key: str = ""
     data_dir: Path = Path("data")
 
@@ -26,6 +29,10 @@ class Settings(BaseSettings):
     @property
     def cache_db_path(self) -> Path:
         return self.data_dir / "cache.sqlite"
+
+    @property
+    def chroma_path(self) -> Path:
+        return self.data_dir / "chroma"
 
 
 @lru_cache

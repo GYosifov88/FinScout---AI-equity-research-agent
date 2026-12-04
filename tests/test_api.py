@@ -2,8 +2,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import main
+from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import edgar_provider
 from tests.fakes import provider
+from tests.rag_fakes import WordHashEmbedder
 
 
 @pytest.fixture
@@ -11,6 +13,8 @@ def client(monkeypatch, tmp_path):
     # No network in tests.
     monkeypatch.setattr(main, "make_market_provider", provider)
     monkeypatch.setattr(main, "make_filings_provider", lambda: edgar_provider(tmp_path))
+    retriever = ChromaRetriever(tmp_path / "chroma", WordHashEmbedder())
+    monkeypatch.setattr(main, "make_retriever", lambda: retriever)  # no model download
     with TestClient(main.app) as c:
         yield c
 

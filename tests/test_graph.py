@@ -6,15 +6,18 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.graph.graph import build_graph as build_full_graph
 from app.graph.nodes import DISCLAIMER
+from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import FakeSec, edgar_provider
 from tests.edgar_fixtures import ANNUAL
 from tests.fakes import provider
+from tests.rag_fakes import WordHashEmbedder
 
 
 @pytest.fixture
 def build_graph(tmp_path):
-    def build(market, saver=None, sec=None):
-        return build_full_graph(market, edgar_provider(tmp_path, sec), saver)
+    def build(market, saver=None, sec=None, embedder=None):
+        retriever = ChromaRetriever(tmp_path / "chroma", embedder or WordHashEmbedder())
+        return build_full_graph(market, edgar_provider(tmp_path, sec), retriever, saver)
 
     return build
 
@@ -32,6 +35,11 @@ async def test_graph_puts_market_data_and_source_in_state(build_graph):
     assert out["company_facts"]["metrics"]["revenue"]["annual"][-1]["value"] == 478_834_000_000
     assert len(out["sources"]) == 3  # Yahoo, the 10-K, company facts
     assert "10-K for 2026-09-26" in out["final_report"]
+    passage = out["retrieved"][0]
+    assert passage["accession"] == ANNUAL
+    assert passage["url"] in out["sources"]
+    assert passage["section"] in {"risk_factors", "mdna"}
+    assert "Retrieved passages:\n1. " in out["final_report"]
     assert "Last close: 350.95 USD on 2026-12-02" in out["final_report"]
     assert DISCLAIMER in out["final_report"]
     assert out["revision_count"] == 0
@@ -81,6 +89,28 @@ async def test_edgar_outage_keeps_market_data(build_graph):
     assert out["errors"][0].startswith("filings unavailable")
     assert "market_data" in out
     assert "filings" not in out
+    assert out["retrieved"] == []
+
+
+async def test_second_run_downloads_and_embeds_nothing(build_graph):
+    first = await build_graph(provider()).ainvoke(request())
+    sec, embedder = FakeSec(), WordHashEmbedder()
+    second = await build_graph(provider(), sec=sec, embedder=embedder).ainvoke(request())
+    assert sec.requests == []
+    assert embedder.passages_embedded == 0
+    assert second["retrieved"] == first["retrieved"]
+
+
+async def test_embedding_failure_keeps_filings_and_facts(build_graph):
+    class Broken(WordHashEmbedder):
+        def count_tokens(self, text):
+            raise OSError("model download failed")
+
+    out = await build_graph(provider(), embedder=Broken()).ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert "could not index the 10-K" in out["errors"][0]
+    assert out["retrieved"] == []
+    assert out["filings"] and out["company_facts"]
 
 
 async def test_checkpoint_survives_reopen(build_graph, tmp_path):

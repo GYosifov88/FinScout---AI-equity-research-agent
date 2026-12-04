@@ -41,7 +41,9 @@ class SentenceTransformerEmbedder:
         return self._model
 
     def count_tokens(self, text: str) -> int:
-        return len(self._load().tokenizer.tokenize(text))
+        # verbose=False: long lines are counted precisely so that they can be split.
+        encoded = self._load().tokenizer(text, add_special_tokens=False, verbose=False)
+        return len(encoded["input_ids"])
 
     def _encode(self, texts: list[str], prompt: str) -> list[list[float]]:
         vectors = self._load().encode(

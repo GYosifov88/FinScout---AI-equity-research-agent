@@ -24,7 +24,8 @@ def planner(state: ResearchState) -> dict:
     return {
         "plan": [
             "What products and services does the company sell?",
-            "What drove changes in revenue and operating margin?",
+            "Results of operations: what drove changes in revenue, gross margin and "
+            "operating income?",
             "What are the most significant risks to the business?",
         ],
         "revision_count": 0,

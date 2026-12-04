@@ -18,6 +18,7 @@ WRITE_BATCH = 64  # progress is saved after each batch, so an interrupted run re
 OVERFETCH = 3  # a 10-Q often repeats 10-K text; fetch extra to still return k after dedup
 SHINGLE_WORDS = 5
 DUPLICATE_OVERLAP = 0.7  # share of the shorter passage's word runs found in the other
+STRAY_FIGURES = 2  # page numbers and the like; more differing figures means different facts
 
 
 def _collection_name(model: str) -> str:
@@ -37,8 +38,17 @@ def _shingles(text: str) -> set[tuple[str, ...]]:
     return {tuple(words[i : i + SHINGLE_WORDS]) for i in range(last + 1)}
 
 
+def _figures(text: str) -> set[str]:
+    return set(re.findall(r"\d+(?:[.,]\d+)*", text))
+
+
 def _same_text(a: str, b: str) -> bool:
-    """True for repeats with small edits or shifted chunk boundaries."""
+    """True for repeats with small edits or shifted chunk boundaries.
+
+    Never for passages reporting different figures, such as the same wording for two periods.
+    """
+    if len(_figures(a) ^ _figures(b)) > STRAY_FIGURES:
+        return False
     first, second = _shingles(a), _shingles(b)
     return len(first & second) >= DUPLICATE_OVERLAP * min(len(first), len(second))
 

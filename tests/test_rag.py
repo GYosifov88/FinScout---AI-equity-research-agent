@@ -107,6 +107,22 @@ async def test_lightly_edited_repeat_keeps_the_newer_wording(tmp_path):
     assert len(found) == 3  # the freed slot goes to another passage
 
 
+async def test_same_wording_with_different_figures_is_kept_for_both_periods(tmp_path):
+    wording = (
+        "Management believes operating margin provides investors with useful information "
+        "related to the profitability of our business after considering all of the selling, "
+        "general and administrative expenses and other operating charges incurred. "
+    )
+    r = retriever(tmp_path)
+    await r.index("AAPL", document(mdna=wording + "It was 28.7 in 2025 and 21.2 in 2024."))
+    await r.index(
+        "AAPL",
+        document("a-10q", "10-Q", "2026-03-31", mdna=wording + "It was 34.4 in 2026 and 33.0."),
+    )
+    found = await r.search("AAPL", ["a-10k", "a-10q"], ["operating margin profitability"], k=5)
+    assert sorted(p.accession for p in found if p.section == "mdna") == ["a-10k", "a-10q"]
+
+
 async def test_works_in_a_path_with_spaces_and_dash(tmp_path):
     r = retriever(tmp_path / "n8n automations" / "FinScout \u2014 data")
     await r.index("AAPL", document())

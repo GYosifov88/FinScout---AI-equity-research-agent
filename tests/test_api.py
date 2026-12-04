@@ -2,12 +2,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import main
+from tests.edgar_fakes import edgar_provider
 from tests.fakes import provider
 
 
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr(main, "make_market_provider", provider)  # no network in tests
+def client(monkeypatch, tmp_path):
+    # No network in tests.
+    monkeypatch.setattr(main, "make_market_provider", provider)
+    monkeypatch.setattr(main, "make_filings_provider", lambda: edgar_provider(tmp_path))
     with TestClient(main.app) as c:
         yield c
 
@@ -23,7 +26,8 @@ def test_research_stub(client):
     assert body["ticker"] == "AAPL"
     assert "not financial advice" in body["report"].lower()
     assert body["status"] == "completed"
-    assert body["sources"] == ["https://finance.yahoo.com/quote/AAPL"]
+    assert "https://finance.yahoo.com/quote/AAPL" in body["sources"]
+    assert any("sec.gov/Archives" in source for source in body["sources"])
     assert body["errors"] == []
 
 

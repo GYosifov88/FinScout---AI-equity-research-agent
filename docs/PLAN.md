@@ -1,6 +1,6 @@
 # FinScout: implementation plan (S0–S4)
 
-_Approved 2026-12-02. Status updated 2026-12-03._
+_Approved 2026-12-02. Status updated 2026-12-04._
 
 FinScout turns a ticker into a cited equity thesis through a LangGraph self-critique loop, served by FastAPI and orchestrated by n8n. It is a learning project: no trades, no personal advice, no real-time data. The requirements are in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md).
 
@@ -12,7 +12,7 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 |---|---|
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
-| S1: data tools + RAG | `feat/s1-market-data` built; EDGAR and RAG remain |
+| S1: data tools + RAG | Market data in `main`; `feat/s1-edgar` built, awaiting review; RAG remains |
 | S2: reasoning loop | Not started |
 | S3: serve + automate | Not started |
 | S4: stretch | Not started |

@@ -19,6 +19,8 @@ dependencies = [
     "beautifulsoup4>=4.13,<5",
     "lxml>=6,<7",
     "tenacity>=9,<10",
+    "chromadb>=1,<2",
+    "sentence-transformers>=6,<7",
 ]
 
 [dependency-groups]

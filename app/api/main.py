@@ -11,8 +11,11 @@ from app.graph.graph import build_graph
 from app.storage.cache import SourceCache
 from app.storage.db import open_db
 from app.tools.edgar import EdgarProvider
+from app.tools.embeddings import SentenceTransformerEmbedder
 from app.tools.filings import FilingsProvider
 from app.tools.market import MarketDataProvider
+from app.tools.rag import ChromaRetriever
+from app.tools.retrieval import Retriever
 from app.tools.yfinance_provider import YFinanceProvider
 
 
@@ -29,13 +32,28 @@ def make_filings_provider() -> FilingsProvider:
     )
 
 
+def make_retriever() -> Retriever:
+    settings = get_settings()
+    return ChromaRetriever(
+        path=settings.chroma_path,
+        embedder=SentenceTransformerEmbedder(settings.embedding_model),
+        timeout_s=settings.rag_timeout_s,
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
     db = await open_db(settings.db_path)
     async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
         app.state.db = db
-        app.state.graph = build_graph(make_market_provider(), make_filings_provider(), saver)
+        app.state.graph = build_graph(
+            make_market_provider(),
+            make_filings_provider(),
+            make_retriever(),
+            saver,
+            top_k=settings.retrieval_top_k,
+        )
         yield
     await db.close()
 

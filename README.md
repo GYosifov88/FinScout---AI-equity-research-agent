@@ -21,8 +21,12 @@ Check SEC filings and fundamentals (set `EDGAR_USER_AGENT` in `.env` first):
 
     uv run python scripts/fetch_filings.py AAPL     # run twice: the second makes 0 SEC requests
 
-Status: S1 in progress. The graph is `planner -> market_data -> fetch_filings -> finalize`; the report is a
-stub until S2. RAG over the filing text is next.
+Check retrieval over the filing text (add your own questions after the ticker if you like):
+
+    uv run python scripts/retrieve_passages.py AAPL # run twice: the second embeds nothing
+
+Status: S1 built. The graph is `planner -> market_data -> fetch_filings -> retrieve -> finalize`; the plan
+and report are stubs until S2.
 
 ## Data sources
 
@@ -33,3 +37,8 @@ stub until S2. RAG over the filing text is next.
 - **Fundamentals:** SEC XBRL company facts, as reported. Each value carries its period, tag and accession.
 - **Cache:** `DATA_DIR/cache.sqlite`. Filing documents are kept for good; SEC's index and facts JSON for
   12 hours, so a new filing can take that long to appear. Delete the file to force a refresh.
+- **Retrieval:** filing sections are split into passages, embedded locally with `bge-small-en-v1.5` and stored
+  in Chroma under `DATA_DIR/chroma`. Each passage carries its filing, section and URL. The model (about
+  130 MB) is downloaded from Hugging Face on first use; no filing text leaves the machine.
+- **First run per filing is slow** on CPU: seconds for most companies, about two minutes for a very large
+  filer such as JPM. Later runs reuse the embeddings.

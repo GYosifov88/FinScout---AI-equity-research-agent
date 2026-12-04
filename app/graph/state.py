@@ -10,7 +10,7 @@ class ResearchState(TypedDict, total=False):
     market_data: dict[str, Any]
     filings: list[dict[str, Any]]  # references only; document text stays in the cache
     company_facts: dict[str, Any]  # XBRL values, authoritative for fundamentals
-    retrieved: list[dict[str, Any]]
+    retrieved: list[dict[str, Any]]  # passages with their source metadata
     draft: str
     critique: dict[str, Any]
     revision_count: int

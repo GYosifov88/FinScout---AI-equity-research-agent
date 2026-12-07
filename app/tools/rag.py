@@ -12,7 +12,7 @@ from chromadb.config import Settings
 from app.tools.chunking import Chunk, chunk_sections
 from app.tools.embeddings import Embedder
 from app.tools.filings import FilingDocument
-from app.tools.retrieval import Passage, RetrievalError
+from app.tools.retrieval import Passage, Query, RetrievalError
 
 WRITE_BATCH = 64  # progress is saved after each batch, so an interrupted run resumes
 OVERFETCH = 3  # a 10-Q often repeats 10-K text; fetch extra to still return k after dedup
@@ -82,11 +82,11 @@ class ChromaRetriever:
         return await self._run(self._index, ticker.upper(), document)
 
     async def search(
-        self, ticker: str, accessions: list[str], questions: list[str], k: int
+        self, ticker: str, accessions: list[str], queries: list[Query], k: int
     ) -> list[Passage]:
-        if not accessions or not questions:
+        if not accessions or not queries:
             return []
-        return await self._run(self._search, ticker.upper(), accessions, questions, k)
+        return await self._run(self._search, ticker.upper(), accessions, queries, k)
 
     async def _run(self, function, *args):
         def locked():
@@ -147,27 +147,40 @@ class ChromaRetriever:
         return len(missing)
 
     def _search(
-        self, ticker: str, accessions: list[str], questions: list[str], k: int
+        self, ticker: str, accessions: list[str], queries: list[Query], k: int
     ) -> list[Passage]:
-        result = self._open().query(
-            query_embeddings=self._embedder.embed_queries(questions),
-            n_results=k * OVERFETCH,
-            where={"$and": [{"ticker": ticker}, {"accession": {"$in": accessions}}]},
-            include=["documents", "metadatas", "distances"],
-        )
+        vectors = self._embedder.embed_queries([q.text for q in queries])
+        scope = [{"ticker": ticker}, {"accession": {"$in": accessions}}]
         found: list[Passage] = []
-        for question, ids, texts, metadatas, distances in zip(
-            questions,
-            result["ids"],
-            result["documents"],
-            result["metadatas"],
-            result["distances"],
-            strict=True,
-        ):
+        for query, vector in zip(queries, vectors, strict=True):
+            hits = []
+            if query.section:
+                # Filers without the usual headings keep that text under `full_document`.
+                wanted = {"section": {"$in": [query.section, "full_document"]}}
+                hits = self._nearest(query.text, vector, [*scope, wanted], k)
             best: list[Passage] = []  # in order of similarity
-            for i, text, metadata, distance in zip(ids, texts, metadatas, distances, strict=True):
-                hit = Passage(id=i, text=text, score=1 - distance, questions=[question], **metadata)
+            for hit in hits or self._nearest(query.text, vector, scope, k):
                 _merge(best, hit, limit=k)
             for passage in best:
                 _merge(found, passage)
         return found
+
+    def _nearest(
+        self, question: str, vector: list[float], conditions: list[dict], k: int
+    ) -> list[Passage]:
+        result = self._open().query(
+            query_embeddings=[vector],
+            n_results=k * OVERFETCH,
+            where={"$and": conditions},
+            include=["documents", "metadatas", "distances"],
+        )
+        return [
+            Passage(id=i, text=text, score=1 - distance, questions=[question], **metadata)
+            for i, text, metadata, distance in zip(
+                result["ids"][0],
+                result["documents"][0],
+                result["metadatas"][0],
+                result["distances"][0],
+                strict=True,
+            )
+        ]

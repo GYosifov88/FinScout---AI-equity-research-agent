@@ -13,21 +13,26 @@ from app.tools.market import (
     TickerNotFound,
     UnsupportedSecurity,
 )
-from app.tools.retrieval import RetrievalError, Retriever
+from app.tools.retrieval import Query, RetrievalError, Retriever
 
 DISCLAIMER = "Educational, not financial advice."
+
+# Worded like filing text: the questions are also the retrieval queries.
+DEFAULT_PLAN = [
+    Query(text="What products and services does the company sell?", section="business"),
+    Query(
+        text="Results of operations: what drove changes in revenue, gross margin and "
+        "operating income?",
+        section="mdna",
+    ),
+    Query(text="What are the most significant risks to the business?", section="risk_factors"),
+]
 
 
 def planner(state: ResearchState) -> dict:
     """S0 stub: S2 replaces this with an LLM-built research plan."""
-    # Worded like filing text: they are also the retrieval queries.
     return {
-        "plan": [
-            "What products and services does the company sell?",
-            "Results of operations: what drove changes in revenue, gross margin and "
-            "operating income?",
-            "What are the most significant risks to the business?",
-        ],
+        "plan": [q.model_dump() for q in DEFAULT_PLAN],
         "revision_count": 0,
         "errors": [],
         "status": "running",
@@ -94,7 +99,8 @@ def make_retrieve_node(filings_provider: FilingsProvider, retriever: Retriever, 
             except (FilingsError, RetrievalError) as e:
                 problems.append(f"could not index the {filing['form']}: {e}")
         try:
-            passages = await retriever.search(ticker, indexed, state["plan"], top_k)
+            queries = [Query.model_validate(q) for q in state["plan"]]
+            passages = await retriever.search(ticker, indexed, queries, top_k)
         except RetrievalError as e:
             passages = []
             problems.append(f"retrieval unavailable: {e}")
@@ -120,7 +126,7 @@ def finalize(state: ResearchState) -> dict:
         status = "completed_with_warnings" if errors else "completed"
         lines = [
             f"# {state['ticker']} research (stub)",
-            f"Plan: {'; '.join(state.get('plan', []))}",
+            "Plan: " + "; ".join(q["text"] for q in state.get("plan", [])),
         ]
         if market := state.get("market_data"):
             price = market["price"]

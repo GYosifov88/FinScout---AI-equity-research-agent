@@ -6,7 +6,7 @@ Status = Literal["running", "completed", "completed_with_warnings", "failed"]
 class ResearchState(TypedDict, total=False):
     ticker: str
     as_of_date: str
-    plan: list[str]
+    plan: list[dict[str, Any]]  # retrieval queries: text and target section
     market_data: dict[str, Any]
     filings: list[dict[str, Any]]  # references only; document text stays in the cache
     company_facts: dict[str, Any]  # XBRL values, authoritative for fundamentals

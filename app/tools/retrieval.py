@@ -12,6 +12,13 @@ class RetrievalError(Exception):
     """Filing text could not be indexed or searched."""
 
 
+class Query(BaseModel):
+    """A search question and the filing section expected to answer it."""
+
+    text: str
+    section: SectionName | None = None  # None searches every section
+
+
 class Passage(BaseModel):
     """A piece of filing text with everything needed to cite it."""
 
@@ -35,7 +42,11 @@ class Retriever(Protocol):
         ...
 
     async def search(
-        self, ticker: str, accessions: list[str], questions: list[str], k: int
+        self, ticker: str, accessions: list[str], queries: list[Query], k: int
     ) -> list[Passage]:
-        """Up to `k` passages per question, from these filings only; each passage appears once."""
+        """Up to `k` passages per query, from these filings only; each passage appears once.
+
+        A query's section narrows the search without being required of the filing: text labelled
+        `full_document` always qualifies, and a query that matches nothing searches everything.
+        """
         ...

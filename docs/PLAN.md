@@ -189,3 +189,12 @@ git branch -D feat/<name>              # only after confirming the PR merged
 `-D` rather than the brief's `-d`: after a squash merge, git may not recognise the branch as merged.
 
 Branch order: `s1-market-data` → `s1-edgar` → `s1-rag` → `s1-business` → `s2-analyst` → `s2-critic-loop` → `s3-api` → `s3-n8n` → `s4-*`.
+
+## Future backlog — valuation context (post-plan)
+
+Separate sprint after S0–S4, once the tool is usable. Builds on VERIFIED numbers (the S2 critic), so it comes after the plan. Ordered from most grounded to closest to "advice":
+
+- **Tier 1 (factual, safe):** peer/sector comparison (P/E, growth, margins vs comparables); historical multiple range (where the current P/E sits vs the company's own 5-yr history, percentile).
+- **Tier 2 (defensible, with care):** reverse-DCF (what growth the current price implies); DCF/fair value only with explicit assumptions + sensitivity, framed as a scenario, not a verdict number.
+- **Tier 3 (careful, opinion):** rule-based "cheap/expensive" signal vs history and peers — a transparent, clearly-labelled rule, not a judgment.
+- **Out of scope (deliberate):** no buy/sell/hold recommendation — if actionability is wanted, a factual scorecard; the decision stays with the human. (Holds while the project is educational/personal; selling or sharing moves it into regulated territory.)

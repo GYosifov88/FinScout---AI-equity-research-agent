@@ -84,8 +84,8 @@ def _split_at_and(clause: str) -> list[str]:
     return [*parts, clause[start:]]
 
 
-def clause_periods(text: str) -> list[tuple[str, str, Named]]:
-    """(sentence clause, the part of it holding numbers, the periods stated for that part)."""
+def clause_periods(text: str) -> list[tuple[str, Named]]:
+    """Each part of the text that holds numbers, with the periods stated for it."""
     out = []
     for clause in clauses(text):
         before = Named([], set())
@@ -93,7 +93,7 @@ def clause_periods(text: str) -> list[tuple[str, str, Named]]:
             named = named_periods(PLACEHOLDER.sub(" ", part))
             if named.mentions or named.kinds:
                 before = named
-            out.append((clause, part, before))
+            out.append((part, before))
     return out
 
 
@@ -160,15 +160,25 @@ def is_current_value(figure: Figure) -> bool:
     )
 
 
-def figure_mismatch(figure: Figure, named: Named, others: list[Figure]) -> str | None:
-    """What the clause states that the figure's period contradicts. `others` share the clause."""
+def figure_mismatch(figure: Figure, named: Named, stated: list[Figure]) -> str | None:
+    """What the clause states that the figure's period contradicts. `stated` are the figures
+    whose values the claim writes.
+
+    A multi-year growth rate ("a year") and a current market value say their own period, so a
+    year or kind that another stated figure accounts for is not held against them.
+    """
     kind = _figure_kind(figure.period)
-    if kind in ("annual", "quarter", "ytd", "ttm") and named.kinds and kind not in named.kinds:
-        return " and ".join(sorted(named.kinds))
+    others = [o for o in stated if o.id != figure.id]
+    multi_year = figure.style == "annual"
+    kinds = named.kinds
+    if multi_year:
+        kinds = kinds - {_figure_kind(o.period) for o in others}
+    if kind in ("annual", "quarter", "ytd", "ttm") and kinds and kind not in kinds:
+        return " and ".join(sorted(kinds))
 
     mentions = named.mentions
-    if is_current_value(figure):  # a year another figure accounts for is not claimed for this one
-        mentions = [m for m in mentions if not any(_covers(o, m) for o in others if o != figure)]
+    if multi_year or is_current_value(figure):
+        mentions = [m for m in mentions if not any(_covers(o, m) for o in others)]
     if not mentions:
         return None
     current, _, base = figure.period.partition(" vs ")

@@ -150,3 +150,41 @@ def test_a_range_is_not_a_negative_number():
 def test_redaction_blanks_amounts_but_keeps_dates_and_years():
     text = "Cash was $21.8B, up 12%, by September 26, 2026 (fiscal 2026)."
     assert redact(text) == "Cash was [number], up [number], by September 26, 2026 (fiscal 2026)."
+
+
+# A year-to-date change beside a three-year growth rate, as an Intel draft wrote them.
+YTD = "9 months ended 2026-09-26 vs 9 months ended 2025-09-27"
+SPAN = "fiscal year ended 2022-12-31 to fiscal year ended 2025-12-27"
+TWO_PERIODS = {
+    "F1": figure("F1", "Revenue, change", YTD, 0.18, "change"),
+    "F2": figure("F2", "Revenue, 3-year growth", SPAN, -0.057, "change", style="annual"),
+}
+
+
+def two_period_problems(text: str) -> list[str]:
+    empty = dict.fromkeys(("business", "trend", "bull", "bear", "risks", "valuation"), [])
+    thesis = Thesis(headline=Claim(text=text, evidence=["F1", "F2"]), **empty)
+    return [p for i in check_thesis(thesis, TWO_PERIODS, {}) for p in i.problems]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Revenue grew 18.0% in the first nine months of 2026 and declined 5.7% a year over "
+        "three years.",
+        "Revenue {F1} in the first nine months of 2026 and {F2} over three years.",
+        "Revenue {F1} in the first nine months of 2026 and {F2}.",
+        "Revenue growth of {F1} in the first nine months of 2026 contrasts with a three-year "
+        "decline of 5.7% a year.",
+        "Revenue growth of {F1} for the first nine months of 2026 follows a 5.7% annual decline "
+        "over three years.",
+    ],
+)
+def test_a_multi_year_rate_beside_another_period_passes(text):
+    assert two_period_problems(text) == []
+
+
+@pytest.mark.parametrize("period", ["in 2026", "in the latest quarter"])
+def test_a_multi_year_rate_given_one_period_of_its_own_fails(period):
+    [problem] = two_period_problems(f"Revenue {{F2}} {period}.")
+    assert "period differs" in problem

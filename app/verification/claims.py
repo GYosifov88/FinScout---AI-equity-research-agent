@@ -115,7 +115,7 @@ def _typed_number(
     named: Named,
     figures: list[Figure],
     passages: dict[str, dict],
-    placed: list[Figure],
+    stated: list[Figure],
 ) -> str | None:
     """Why a number written into the clause is not supported by the cited evidence."""
     at = clause.find(n.written)
@@ -127,7 +127,7 @@ def _typed_number(
         if found == "yes":
             if sign := _sign_problem(n, figure, before, clause):
                 reasons.append(f"sign differs from the figure: {sign}")
-            elif period := figure_mismatch(figure, named, [*placed, *figures]):
+            elif period := figure_mismatch(figure, named, stated):
                 reasons.append(
                     f"period differs from the evidence: {n.written} is said to be {period}, "
                     f"but {figure.id} is for {figure.period}"
@@ -164,19 +164,22 @@ def _number_problems(
     ids = cited_ids(claim)
     cited = [figures[i] for i in ids if i in figures]
     quoted = {i: passages[i] for i in ids if i in passages}
+    placed = set(PLACEHOLDER.findall(claim.text))
+    written = parse_numbers(PLACEHOLDER.sub(" ", claim.text))
+    stated = [
+        f for f in cited if f.id in placed or any(match_figure(n, f) == "yes" for n in written)
+    ]
     problems = []
-    for clause, part, named in clause_periods(claim.text):
-        # A year any figure of the whole clause accounts for is not held against a current value.
-        around = [figures[i] for i in PLACEHOLDER.findall(clause) if i in figures]
+    for part, named in clause_periods(claim.text):
         typed = PLACEHOLDER.sub(" ", part)
         for figure in (figures[i] for i in PLACEHOLDER.findall(part) if i in figures):
-            if period := figure_mismatch(figure, named, around):
+            if period := figure_mismatch(figure, named, stated):
                 problems.append(
                     f"period differs from the evidence: {{{figure.id}}} is said to be {period}, "
                     f"but is for {figure.period}"
                 )
         for n in parse_numbers(typed):
-            if problem := _typed_number(n, typed, named, cited, quoted, around):
+            if problem := _typed_number(n, typed, named, cited, quoted, stated):
                 problems.append(problem)
     return list(dict.fromkeys(problems))
 

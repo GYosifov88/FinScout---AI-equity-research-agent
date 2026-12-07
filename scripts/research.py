@@ -2,7 +2,7 @@
 
 uv run python scripts/research.py AAPL
 
-Calls OpenAI, so it costs money: the critic and revisions use the flagship model.
+Calls OpenAI, so it costs money, mostly for the critic, which uses the flagship model.
 """
 
 import asyncio

@@ -51,7 +51,10 @@ def make_analyst_llm() -> StructuredLLM:
 
 
 def make_revision_llm() -> StructuredLLM:
-    return OpenAIStructuredLLM("flagship", max_tokens=16000, timeout_s=get_settings().llm_timeout_s)
+    settings = get_settings()
+    return OpenAIStructuredLLM(
+        settings.revision_role, max_tokens=16000, timeout_s=settings.llm_timeout_s
+    )
 
 
 def make_critic_llm() -> StructuredLLM:

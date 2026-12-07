@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,6 +15,7 @@ class Settings(BaseSettings):
     model_fallback: str = "gpt-5.6-luna"
     model_flagship: str = "gpt-6.1-sol"
     max_revisions: int = 2
+    revision_role: Literal["cheap", "fallback", "flagship"] = "cheap"  # the critic stays flagship
     llm_timeout_s: float = 180.0  # per model call
     market_timeout_s: float = 30.0
     edgar_timeout_s: float = 180.0

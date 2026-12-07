@@ -25,8 +25,21 @@ Check retrieval over the filing text (add your own questions after the ticker if
 
     uv run python scripts/retrieve_passages.py AAPL # run twice: the second embeds nothing
 
-Status: S1 built. The graph is `planner -> market_data -> fetch_filings -> retrieve -> finalize`; the plan
-and report are stubs until S2.
+Run the whole agent for one ticker (needs `OPENAI_API_KEY`; costs well under a cent with the default model):
+
+    uv run python scripts/research.py AAPL
+
+Status: S2 in progress. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst ->
+finalize`; the critic and its revision loop are next.
+
+## How numbers stay honest
+
+- Every derived figure (growth, margins, free cash flow, ratios) is computed in Python.
+- The model refers to a figure by ID and Python writes the value into the report.
+- Every claim lists its evidence. A claim that cites nothing real, or types a number its evidence does
+  not contain, is removed and reported.
+- Not yet checked: that a number is used with the right unit and period, and that a cited passage
+  supports its sentence.
 
 ## Data sources
 

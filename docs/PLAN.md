@@ -95,7 +95,7 @@ ETFs and 20-F/40-F filers get a clear "unsupported" result. The MVP accepts only
 - **Planner:** up to 6 questions, each with a target section (`business`, `mdna`, `risk_factors`), every section covered. Default questions stand in if the model fails.
 - **Retrieval:** a question searches its section plus `full_document` text, and everything if that matches nothing. MD&A questions split their results between the 10-K and the 10-Q.
 - **Figures** (`app/evidence`): growth, margins and their changes, free cash flow, 3-year revenue CAGR, balance-sheet ratios and price position, computed in Python with IDs and inputs. No change is computed from or into a loss, or across different XBRL tags or period lengths.
-- **Thesis:** headline, business, trend, bull, bear, risks, valuation. Each claim lists evidence IDs. Figures are written as `{F3}` placeholders that Python fills in.
+- **Thesis:** headline, business, trend, bull, bear, risks, valuation. Each claim lists evidence IDs. Figures are written as `{F3}` placeholders that Python fills in; for a change it also writes the direction word from the sign (`app/evidence/wording.py`), and a model-typed word that contradicts the sign rejects the claim.
 - **Evidence check** (`app/verification/claims.py`): unknown or missing IDs, and typed numbers that are not written in the cited evidence. Failing claims are left out of the report and listed as issues.
 
 For the critic branch:

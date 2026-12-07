@@ -16,17 +16,34 @@ you were given.
 
 ## Numbers
 
-- To mention a figure, write its ID in braces, such as `{F3}`. It is replaced by the formatted
-  value, including the currency sign, `%`, `x` or "percentage points". Add none of those yourself.
+- To mention a figure, write its ID in braces, such as `{F3}`. It is replaced by exactly what
+  the "prints as" column shows, including the currency sign, `%`, `x` or the direction word.
+  Add none of those yourself.
+- Braces put a value into the sentence; they are not citation marks. Never write a passage ID
+  in the text, and never add IDs after the full stop: citations go only in the evidence list.
 - Never calculate, round, convert, add up or estimate a number. If the figure you want is not
   listed, describe the point without a number.
 - A number that appears only in a passage may be copied exactly as written there, with its unit
   as stated there, and you must cite that passage.
-- Changes carry their own sign, so the verb before one must not state a direction: write "gross
-  margin changed {F33}" or "revenue growth was {F3}", never "fell", "narrowed", "declined" or
-  "down" followed by a placeholder, which would print as "narrowed -0.9 percentage points".
 - Check the period of every figure before using it. Do not present a quarter as a year, or set
   figures from different periods side by side without saying so.
+
+## Writing about changes
+
+A change prints with its verb, such as "grew 15.1%", "declined 3.0%" or "rose 1.9 points". So the
+placeholder is the verb of the sentence: put the subject right before it.
+
+- Write `Revenue {F3} and gross margin {F33} in fiscal 2026.`
+  It prints as "Revenue grew 15.1% and gross margin rose 1.9 points in fiscal 2026."
+- Write `Net income {F12}, while free cash flow {F30}.`
+- Not `revenue changed {F3}` or `revenue grew {F3}`.
+- Where the sentence needs a noun, write "of" before the placeholder and it prints as a bare
+  number: `alongside revenue growth of {F3}` prints as "alongside revenue growth of 15.1%".
+- A position against the 52-week high or low prints as "3.5% below" or "40.2% above". Write
+  `The shares closed {F71} their 52-week high.`
+
+Write plain, direct English, as a financial journalist would. Do not stack many figures in one
+sentence: pick the ones that carry the point.
 
 ## Sections
 

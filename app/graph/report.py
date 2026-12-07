@@ -1,10 +1,11 @@
 """Finalize node: renders the checked thesis as a cited Markdown report."""
 
 from app.evidence.models import Figure
+from app.evidence.wording import fill
 from app.graph.analyst import passage_ids
 from app.graph.state import ResearchState
 from app.llm.schemas import THESIS_SECTIONS, Claim, Thesis
-from app.verification.claims import PLACEHOLDER, cited_ids, claims_of
+from app.verification.claims import cited_ids, claims_of
 
 DISCLAIMER = "Educational, not financial advice."
 
@@ -24,7 +25,7 @@ def _excerpt(text: str, limit: int = 200) -> str:
 
 
 def _render(claim: Claim, figures: dict[str, Figure]) -> str:
-    text = PLACEHOLDER.sub(lambda m: figures[m[1]].display, claim.text.strip())
+    text, _ = fill(claim.text.strip(), figures)
     return f"{text} [{', '.join(cited_ids(claim))}]"
 
 

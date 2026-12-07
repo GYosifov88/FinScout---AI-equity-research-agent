@@ -16,8 +16,12 @@ FIGURES = {
     )
 }
 PASSAGES = {
-    "P1": "The Company released iPhone 17. Services net sales rose 14% to $109,158 million "
-    "during 2026."
+    "P1": {
+        "text": "The Company released iPhone 17. Services net sales rose 14% to $109,158 "
+        "million during 2026.",
+        "form": "10-K",
+        "report_date": "2026-09-26",
+    }
 }
 
 
@@ -44,6 +48,8 @@ def problems(text: str, *evidence: str) -> str:
         ("The iPhone 17 and A19 chip sit near the 52-week high noted in the 10-K.", ["P1"]),
         ("In fiscal 2026, as of December 2, 2026 (2026-12-02), demand held.", ["P1"]),
         ("Bracketed IDs are tolerated.", ["[P1]"]),
+        ("The price moved about 15%.", ["F1"]),  # rounded to the written digits
+        ("Services net sales reached $109.2 billion.", ["P1"]),  # another scale
     ],
 )
 def test_supported_claims_pass(text, evidence):
@@ -59,8 +65,8 @@ def test_supported_claims_pass(text, evidence):
         ("It says {P1}.", ["P1"], "placeholders must name figures"),
         ("It moved {F1.", ["F1"], "malformed"),
         ("Services rose by 12%.", ["P1"], "12"),
-        ("The price moved about 15%.", ["F1"], "15"),  # rounding is not copying
-        ("Services net sales reached $109.2 billion.", ["P1"], "109.2"),  # unit conversion
+        ("The price moved about 16%.", ["F1"], "16"),
+        ("Services net sales reached $109.4 billion.", ["P1"], "109.4"),
         ("Services rose 14%.", ["F1"], "14"),  # the passage holding it is not cited
         ("It spent $2,000 on it.", ["P1"], "2,000"),
         ("  ", ["P1"], "empty"),

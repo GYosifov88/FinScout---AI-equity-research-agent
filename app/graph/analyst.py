@@ -80,11 +80,7 @@ def make_analyst_node(llm: StructuredLLM):
                 "errors": [*errors, f"analyst unavailable: {e}"],
             }
         thesis = tidy(result.output)
-        issues = check_thesis(
-            thesis,
-            {f.id: f for f in figures},
-            {i: p["text"] for i, p in passages.items()},
-        )
+        issues = check_thesis(thesis, {f.id: f for f in figures}, passages)
         return {
             "figures": dumped,
             "draft": thesis.model_dump(),

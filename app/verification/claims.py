@@ -25,9 +25,8 @@ from app.verification.numbers import (
 )
 from app.verification.periods import (
     Named,
-    clauses,
+    clause_periods,
     figure_mismatch,
-    named_periods,
     passage_mismatch,
 )
 
@@ -166,18 +165,18 @@ def _number_problems(
     cited = [figures[i] for i in ids if i in figures]
     quoted = {i: passages[i] for i in ids if i in passages}
     problems = []
-    for clause in clauses(claim.text):
-        placed = [figures[i] for i in PLACEHOLDER.findall(clause) if i in figures]
-        typed = PLACEHOLDER.sub(" ", clause)
-        named = named_periods(typed)
-        for figure in placed:
-            if period := figure_mismatch(figure, named, placed):
+    for clause, part, named in clause_periods(claim.text):
+        # A year any figure of the whole clause accounts for is not held against a current value.
+        around = [figures[i] for i in PLACEHOLDER.findall(clause) if i in figures]
+        typed = PLACEHOLDER.sub(" ", part)
+        for figure in (figures[i] for i in PLACEHOLDER.findall(part) if i in figures):
+            if period := figure_mismatch(figure, named, around):
                 problems.append(
                     f"period differs from the evidence: {{{figure.id}}} is said to be {period}, "
                     f"but is for {figure.period}"
                 )
         for n in parse_numbers(typed):
-            if problem := _typed_number(n, typed, named, cited, quoted, placed):
+            if problem := _typed_number(n, typed, named, cited, quoted, around):
                 problems.append(problem)
     return list(dict.fromkeys(problems))
 

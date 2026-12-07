@@ -18,14 +18,17 @@ from app.config import get_settings
 from app.graph.graph import build_graph
 
 
-def _show_review(update: dict) -> None:
+def _show_review(update: dict, draft: dict) -> None:
     critique = update["critique"]
     print(
         f"verdict {critique['verdict']} -> {critique['route']} "
         f"(confidence {critique['confidence']})"
     )
     for issue in update["draft_issues"]:
+        claims = draft[issue["section"]]
+        claim = claims[issue["index"]] if isinstance(claims, list) else claims
         print(f"  CHECK {issue['section']}.{issue['index']}: {issue['problems']}")
+        print(f"        {claim['text']}")
     for issue in critique["claim_issues"]:
         print(f"  CRITIC {issue['claim']} {issue['problem']}: {issue['fix']}")
     for gap in critique["coverage_gaps"]:
@@ -53,7 +56,7 @@ async def run(ticker: str) -> int:
         if mode == "values":
             out = event
         elif "critic" in event:
-            _show_review(event["critic"])
+            _show_review(event["critic"], out["draft"])
 
     print("\n## Plan and what was retrieved for it")
     for query in out.get("plan", []):

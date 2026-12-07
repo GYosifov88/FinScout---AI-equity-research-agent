@@ -91,6 +91,9 @@ def problems(text: str, *evidence: str) -> str:
         ("Revenue was {F1} in fiscal 2026, while it was {F4} in the latest quarter.", []),
         ("Revenue {F3} in fiscal 2026 and the shares trade at {F7} earnings.", []),
         ("At the end of the third quarter it held {F10} in cash.", []),
+        # each side of "and" has its own period
+        ("Revenue rose 15.1% and was {F4} in the quarter ended June 27, 2026.", ["F3"]),
+        ("Revenue was {F4} in the latest quarter and {F3} in fiscal 2026.", []),
         ("Fiscal 2025 revenue was $416.2 billion.", ["F2"]),
     ],
 )
@@ -124,6 +127,7 @@ def test_correct_numbers_pass(text, evidence):
         ("Revenue changed -15.1%.", ["F3"], "F3 is positive"),
         # period
         ("Revenue was {F2} in fiscal 2026.", [], "period differs"),
+        ("In fiscal 2025, revenue was {F2} and gross margin {F5}.", [], "{F5} is said to be"),
         ("Revenue was {F1} in the latest quarter.", [], "period differs"),
         ("Revenue was {F4} in fiscal 2026.", [], "period differs"),
         ("Revenue was {F1} in the third quarter of fiscal 2026.", [], "period differs"),

@@ -1,8 +1,9 @@
 """Whether the period a sentence names is the period of the evidence behind its number.
 
 Only what a clause states is checked: years, dates and the kind of period ("quarter", "fiscal
-2026"). A clause that names no period passes, and so does one that names several of which any
-fits, so two periods swapped inside one clause go unnoticed here.
+2026"). "and" also ends a clause when there is a number on each side; the second then takes the
+first's period unless it names its own. A clause that names no period passes, and so does one
+that names several of which any fits, so two periods swapped inside one clause go unnoticed.
 """
 
 import datetime as dt
@@ -10,7 +11,8 @@ import re
 from dataclasses import dataclass
 
 from app.evidence.models import Figure
-from app.verification.numbers import DATES
+from app.evidence.wording import PLACEHOLDER
+from app.verification.numbers import DATES, parse_numbers
 
 _CLAUSE_BREAK = re.compile(
     r";|(?<=[.!?])(?<!vs\.)(?<!U\.S\.)\s+(?=[A-Z{])|,?\s+\b(?:while|whereas|but|although|though)\b"
@@ -67,6 +69,32 @@ class Named:
 
 def clauses(text: str) -> list[str]:
     return [c for c in _CLAUSE_BREAK.split(text) if c.strip()]
+
+
+def _has_number(text: str) -> bool:
+    return bool(PLACEHOLDER.search(text) or parse_numbers(text))
+
+
+def _split_at_and(clause: str) -> list[str]:
+    parts, start = [], 0
+    for match in re.finditer(r",?\s+and\s+", clause):
+        if _has_number(clause[start : match.start()]) and _has_number(clause[match.end() :]):
+            parts.append(clause[start : match.start()])
+            start = match.end()
+    return [*parts, clause[start:]]
+
+
+def clause_periods(text: str) -> list[tuple[str, str, Named]]:
+    """(sentence clause, the part of it holding numbers, the periods stated for that part)."""
+    out = []
+    for clause in clauses(text):
+        before = Named([], set())
+        for part in _split_at_and(clause):
+            named = named_periods(PLACEHOLDER.sub(" ", part))
+            if named.mentions or named.kinds:
+                before = named
+            out.append((clause, part, before))
+    return out
 
 
 def _date(written: str) -> dt.date | None:

@@ -41,19 +41,26 @@ def make_market_data_node(provider: MarketDataProvider):
     return market_data
 
 
+def _add(errors: list[str], *new: str) -> list[str]:
+    """A node that runs again must not report the same problem twice."""
+    return list(dict.fromkeys([*errors, *new]))
+
+
 def make_fetch_filings_node(provider: FilingsProvider):
     async def fetch_filings(state: ResearchState) -> dict:
         errors = state.get("errors", [])
+        # On the critic's request there is a draft already: a failure now must not discard it.
+        requested = bool(state.get("data_requests"))
         try:
             bundle = await provider.get_filings(state["ticker"])
         except (FilingsNotFound, UnsupportedFiler) as e:
-            return {"status": "failed", "errors": [*errors, str(e)]}
+            return {"errors": _add(errors, str(e))} | ({} if requested else {"status": "failed"})
         except FilingsError as e:
-            return {"errors": [*errors, f"filings unavailable: {e}"]}
+            return {"errors": _add(errors, f"filings unavailable: {e}")}
         sources = [*state.get("sources", []), *(f.url for f in bundle.filings)]
         update = {
             "filings": [f.model_dump(mode="json") for f in bundle.filings],
-            "errors": [*errors, *(f"filings: {w}" for w in bundle.warnings)],
+            "errors": _add(errors, *(f"filings: {w}" for w in bundle.warnings)),
         }
         if bundle.facts and bundle.facts.metrics:
             update["company_facts"] = bundle.facts.model_dump(mode="json")
@@ -75,20 +82,65 @@ def make_retrieve_node(filings_provider: FilingsProvider, retriever: Retriever, 
                 indexed.append(filing["accession"])
             except (FilingsError, RetrievalError) as e:
                 problems.append(f"could not index the {filing['form']}: {e}")
+        if requests := state.get("data_requests"):
+            update = await _search_requested(retriever, ticker, indexed, requests, state, top_k)
+            return update | {"errors": _add(errors, *problems, *update.pop("problems"))}
         try:
-            # Results are discussed per period: without a share of its own, a newer 10-Q
-            # loses to the longer 10-K and the latest quarter goes unexplained.
-            queries = [
-                Query.model_validate(q | {"each_filing": q["section"] == "mdna"})
-                for q in state["plan"]
-            ]
+            # Without a share of its own, a newer 10-Q loses to the longer 10-K and the
+            # latest quarter goes unexplained.
+            queries = [_query(q) for q in state["plan"]]
             passages = await retriever.search(ticker, indexed, queries, top_k)
         except RetrievalError as e:
             passages = []
             problems.append(f"retrieval unavailable: {e}")
         return {
             "retrieved": [p.model_dump(mode="json") for p in passages],
-            "errors": [*errors, *problems],
+            "errors": _add(errors, *problems),
         }
 
     return retrieve
+
+
+def _query(question: dict) -> Query:
+    # Results are discussed per period, so MD&A is searched in each filing (see above).
+    return Query(
+        text=question["text"],
+        section=question["section"],
+        each_filing=question["section"] == "mdna",
+    )
+
+
+async def _search_requested(
+    retriever: Retriever,
+    ticker: str,
+    accessions: list[str],
+    requests: list[dict],
+    state: ResearchState,
+    top_k: int,
+) -> dict:
+    """Appends up to `top_k` passages per request that are not already held.
+
+    Existing passages keep their places: their IDs are positions, and the draft cites them.
+    """
+    passages = list(state.get("retrieved", []))
+    held = {p["id"] for p in passages}
+    searches = list(state.get("searches", []))
+    problems = []
+    for request in requests:
+        query = _query({"text": request["question"], "section": request["section"]})
+        try:
+            # Search deeper than usual: the nearest matches may be the ones already held.
+            hits = await retriever.search(ticker, accessions, [query], top_k * 3)
+        except RetrievalError as e:
+            problems.append(f"retrieval unavailable: {e}")
+            hits = []
+        new = [p for p in hits if p.id not in held][:top_k]
+        held.update(p.id for p in new)
+        passages += [p.model_dump(mode="json") for p in new]
+        searches.append({"question": request["question"], "found": len(new)})
+    return {
+        "retrieved": passages,
+        "searches": searches,
+        "data_requests": [],
+        "problems": problems,
+    }

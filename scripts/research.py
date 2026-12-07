@@ -2,7 +2,7 @@
 
 uv run python scripts/research.py AAPL
 
-Calls OpenAI, so it costs money (a few cents at most).
+Calls OpenAI, so it costs money: the critic and revisions use the flagship model.
 """
 
 import asyncio
@@ -18,6 +18,22 @@ from app.config import get_settings
 from app.graph.graph import build_graph
 
 
+def _show_review(update: dict) -> None:
+    critique = update["critique"]
+    print(
+        f"verdict {critique['verdict']} -> {critique['route']} "
+        f"(confidence {critique['confidence']})"
+    )
+    for issue in update["draft_issues"]:
+        print(f"  CHECK {issue['section']}.{issue['index']}: {issue['problems']}")
+    for issue in critique["claim_issues"]:
+        print(f"  CRITIC {issue['claim']} {issue['problem']}: {issue['fix']}")
+    for gap in critique["coverage_gaps"]:
+        print(f"  GAP {gap}")
+    for request in critique["data_requests"]:
+        print(f"  WANTS [{request['section']}] {request['question']}")
+
+
 async def run(ticker: str) -> int:
     graph = build_graph(
         api.make_market_provider(),
@@ -25,11 +41,21 @@ async def run(ticker: str) -> int:
         api.make_retriever(),
         api.make_planner_llm(),
         api.make_analyst_llm(),
+        api.make_revision_llm(),
+        api.make_critic_llm(),
         top_k=get_settings().retrieval_top_k,
+        max_revisions=get_settings().max_revisions,
     )
-    out = await graph.ainvoke({"ticker": ticker, "as_of_date": date.today().isoformat()})
+    request = {"ticker": ticker, "as_of_date": date.today().isoformat()}
+    out = {}
+    print("## Reviews")
+    async for mode, event in graph.astream(request, stream_mode=["updates", "values"]):
+        if mode == "values":
+            out = event
+        elif "critic" in event:
+            _show_review(event["critic"])
 
-    print("## Plan and what was retrieved for it")
+    print("\n## Plan and what was retrieved for it")
     for query in out.get("plan", []):
         sections = [
             p["section"] for p in out.get("retrieved", []) if query["text"] in p["questions"]
@@ -37,15 +63,14 @@ async def run(ticker: str) -> int:
         counts = ", ".join(f"{s} x{sections.count(s)}" for s in dict.fromkeys(sections))
         print(f"- [{query['section']}] {query['text']}\n    -> {counts or 'nothing'}")
     print(f"\n{out['final_report']}\n")
-    for issue in out.get("draft_issues", []):
-        claim = out["draft"][issue["section"]]
-        claim = claim[issue["index"]] if isinstance(claim, list) else claim
-        print(f"REJECTED {issue['section']}: {claim} -> {issue['problems']}")
+    for search in out.get("searches", []):
+        print(f"SEARCHED {search['question']} -> {search['found']} new passages")
     for call in out.get("usage", []):
         print(
             f"{call['node']:8} {call['model']}: {call['input_tokens']} in, "
             f"{call['output_tokens']} out"
         )
+    print(f"revisions: {out.get('revision_count', 0)}")
     print(f"status: {out['status']}")
     return 0 if out["status"] != "failed" else 1
 

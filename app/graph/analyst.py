@@ -1,4 +1,4 @@
-"""Analyst node: computes the figures, asks for a cited thesis and checks its evidence."""
+"""Analyst node: computes the figures and asks for a cited thesis, or for a revision of it."""
 
 from dataclasses import asdict
 
@@ -10,7 +10,7 @@ from app.llm.schemas import Thesis
 from app.llm.structured import LLMError, StructuredLLM
 from app.tools.filings import CompanyFacts
 from app.tools.market import MarketSnapshot
-from app.verification.claims import check_thesis, tidy
+from app.verification.claims import cited_ids, claims_of, tidy
 
 
 def passage_ids(state: ResearchState) -> dict[str, dict]:
@@ -52,7 +52,33 @@ def build_prompt(state: ResearchState, figures: list[Figure], passages: dict[str
     return "\n\n".join(parts)
 
 
-def make_analyst_node(llm: StructuredLLM):
+def revision_notes(state: ResearchState) -> str:
+    """The previous draft and everything the number check and the critic found wrong with it."""
+    thesis = Thesis.model_validate(state["draft"])
+    claims = "\n".join(
+        f"{section}.{index} [{', '.join(cited_ids(claim))}]: {claim.text}"
+        for section, index, claim in claims_of(thesis)
+    )
+    critique = state.get("critique", {})
+    problems = [
+        f"{i['section']}.{i['index']} (automatic check): {'; '.join(i['problems'])}"
+        for i in state.get("draft_issues", [])
+    ]
+    problems += [
+        f"{i['claim']} ({i['problem']}): {i['fix']}" for i in critique.get("claim_issues", [])
+    ]
+    problems += [f"missing from the thesis: {gap}" for gap in critique.get("coverage_gaps", [])]
+    searched = [f"{s['question']}: {s['found']} new passages" for s in state.get("searches", [])]
+    parts = [f"## Your previous draft\n{claims}"]
+    parts.append("## What to fix\n" + "\n".join(f"- {p}" for p in problems or ["see below"]))
+    if searched:
+        parts.append(
+            "## Searched for on the reviewer's request\n" + "\n".join(f"- {s}" for s in searched)
+        )
+    return "\n\n".join(parts)
+
+
+def make_analyst_node(llm: StructuredLLM, revision_llm: StructuredLLM):
     async def analyst(state: ResearchState) -> dict:
         errors = state.get("errors", [])
         usage = state.get("usage", [])
@@ -66,25 +92,31 @@ def make_analyst_node(llm: StructuredLLM):
         dumped = [f.model_dump(mode="json") for f in figures]
         if not figures and not passages:
             return {"status": "failed", "errors": [*errors, "no evidence to analyse"]}
+        revising = state.get("revision_count", 0) > 0 and "draft" in state
+        prompt = build_prompt(state, figures, passages)
+        if revising:
+            prompt = f"{prompt}\n\n{revision_notes(state)}"
         try:
-            result = await llm.generate(
-                Thesis, load_prompt("analyst"), build_prompt(state, figures, passages)
-            )
+            model = revision_llm if revising else llm
+            result = await model.generate(Thesis, load_prompt("analyst"), prompt)
         except LLMError as e:
             if e.usage:
                 usage = [*usage, {"node": "analyst", **asdict(e.usage)}]
+            if revising:  # the reviewed draft is still there to publish, minus what failed
+                return {
+                    "usage": usage,
+                    "revision_failed": True,
+                    "errors": [*errors, f"revision unavailable: {e}"],
+                }
             return {
                 "figures": dumped,
                 "usage": usage,
                 "status": "failed",
                 "errors": [*errors, f"analyst unavailable: {e}"],
             }
-        thesis = tidy(result.output)
-        issues = check_thesis(thesis, {f.id: f for f in figures}, passages)
         return {
             "figures": dumped,
-            "draft": thesis.model_dump(),
-            "draft_issues": [i.model_dump() for i in issues],
+            "draft": tidy(result.output).model_dump(),
             "usage": [*usage, {"node": "analyst", **asdict(result.usage)}],
         }
 

@@ -47,8 +47,15 @@ def make_planner_llm() -> StructuredLLM:
 
 
 def make_analyst_llm() -> StructuredLLM:
-    # The first draft uses the cheap model; revisions get the flagship with the critic loop.
     return OpenAIStructuredLLM("cheap", max_tokens=16000, timeout_s=get_settings().llm_timeout_s)
+
+
+def make_revision_llm() -> StructuredLLM:
+    return OpenAIStructuredLLM("flagship", max_tokens=16000, timeout_s=get_settings().llm_timeout_s)
+
+
+def make_critic_llm() -> StructuredLLM:
+    return OpenAIStructuredLLM("flagship", max_tokens=12000, timeout_s=get_settings().llm_timeout_s)
 
 
 @asynccontextmanager
@@ -63,8 +70,11 @@ async def lifespan(app: FastAPI):
             make_retriever(),
             make_planner_llm(),
             make_analyst_llm(),
+            make_revision_llm(),
+            make_critic_llm(),
             saver,
             top_k=settings.retrieval_top_k,
+            max_revisions=settings.max_revisions,
         )
         yield
     await db.close()

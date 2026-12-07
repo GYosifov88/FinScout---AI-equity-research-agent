@@ -5,7 +5,7 @@ from app.api import main
 from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import edgar_provider
 from tests.fakes import provider
-from tests.llm_fakes import analyst_llm, planner_llm
+from tests.llm_fakes import analyst_llm, critic_llm, planner_llm
 from tests.rag_fakes import WordHashEmbedder
 
 
@@ -18,6 +18,8 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "make_retriever", lambda: retriever)  # no model download
     monkeypatch.setattr(main, "make_planner_llm", planner_llm)
     monkeypatch.setattr(main, "make_analyst_llm", analyst_llm)
+    monkeypatch.setattr(main, "make_revision_llm", analyst_llm)
+    monkeypatch.setattr(main, "make_critic_llm", critic_llm)
     with TestClient(main.app) as c:
         yield c
 

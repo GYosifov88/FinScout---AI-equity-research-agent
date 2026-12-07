@@ -6,27 +6,48 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from app.graph.graph import build_graph as build_full_graph
 from app.graph.report import DISCLAIMER
-from app.llm.schemas import Claim
+from app.llm.schemas import Claim, ClaimReview, DataRequest
 from app.llm.structured import LLMError
+from app.tools.filings import FilingsError
 from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import FakeSec, edgar_provider
 from tests.edgar_fixtures import ANNUAL
 from tests.fakes import provider
-from tests.llm_fakes import FakeLLM, analyst_llm, planner_llm
+from tests.llm_fakes import (
+    FakeLLM,
+    analyst_llm,
+    critic_llm,
+    critique,
+    planner_llm,
+)
 from tests.rag_fakes import WordHashEmbedder
 
 
 @pytest.fixture
 def build_graph(tmp_path):
-    def build(market, saver=None, sec=None, embedder=None, planner=None, analyst=None):
+    def build(
+        market,
+        saver=None,
+        sec=None,
+        embedder=None,
+        planner=None,
+        analyst=None,
+        reviser=None,
+        critic=None,
+        filings=None,
+        **options,
+    ):
         retriever = ChromaRetriever(tmp_path / "chroma", embedder or WordHashEmbedder())
         return build_full_graph(
             market,
-            edgar_provider(tmp_path, sec),
+            filings or edgar_provider(tmp_path, sec),
             retriever,
             planner or planner_llm(),
             analyst or analyst_llm(),
+            reviser or analyst_llm(),
+            critic or critic_llm(),
             saver,
+            **options,
         )
 
     return build
@@ -50,7 +71,8 @@ async def test_graph_puts_market_data_and_source_in_state(build_graph):
     assert "- F1: Revenue, fiscal year ended 2026-09-26: $478.8B (S1)" in out["final_report"]
     assert "## Bull case\n_No supported claims._" in out["final_report"]
     assert "{F" not in out["final_report"]
-    assert [u["node"] for u in out["usage"]] == ["planner", "analyst"]
+    assert [u["node"] for u in out["usage"]] == ["planner", "analyst", "critic"]
+    assert out["critique"]["verdict"] == "pass"
     passage = out["retrieved"][0]
     assert passage["accession"] == ANNUAL
     assert passage["url"] in out["sources"]
@@ -149,19 +171,165 @@ async def test_analyst_sees_precomputed_figures_and_labelled_passages(build_grap
     assert user.count("<passage id=") == len(out["retrieved"])
 
 
-async def test_unverified_claim_is_removed_and_reported(build_graph):
-    invented = Claim(text="Revenue will reach $999 billion.", evidence=["F1"])
-    graph = build_graph(provider(), analyst=analyst_llm(bull=[invented]))
-    out = await graph.ainvoke(request())
-    assert out["status"] == "completed_with_warnings"
-    assert "999" not in out["final_report"]
-    assert "removed a bull claim" in out["errors"][0]
-    assert out["draft"]["bull"][0]["text"] == invented.text  # kept for the critic
-
-
 async def test_analyst_failure_fails_the_run(build_graph):
     out = await build_graph(provider(), analyst=FakeLLM(LLMError("timed out"))).ainvoke(request())
     assert out["status"] == "failed"
     assert "analyst unavailable: timed out" in out["final_report"]
     assert out["figures"]
     assert DISCLAIMER in out["final_report"]
+
+
+# --- The self-correction loop ----------------------------------------------
+
+INVENTED = Claim(text="Revenue will reach $999 billion.", evidence=["F1"])
+CORRECTED = Claim(text="Revenue was {F1} in the latest fiscal year.", evidence=["F1"])
+
+
+def nodes_run(out: dict) -> list[str]:
+    return [u["node"] for u in out["usage"]]
+
+
+async def test_planted_fake_number_is_caught_and_revised(build_graph):
+    analyst, reviser = analyst_llm(bull=[INVENTED]), analyst_llm(bull=[CORRECTED])
+    critic = critic_llm()  # approves everything, and still cannot let the number through
+    out = await build_graph(provider(), analyst=analyst, reviser=reviser, critic=critic).ainvoke(
+        request()
+    )
+    assert out["status"] == "completed"
+    assert out["revision_count"] == 1
+    assert nodes_run(out) == ["planner", "analyst", "critic", "analyst", "critic"]
+    assert "999" not in out["final_report"]
+    assert "in the latest fiscal year. [F1]" in out["final_report"]
+    assert len(analyst.calls) == 1
+    [(_, prompt)] = reviser.calls
+    assert f"bull.0 [F1]: {INVENTED.text}" in prompt
+    assert "bull.0 (automatic check): numbers not found in the cited evidence: 999" in prompt
+
+
+async def test_critic_feedback_reaches_the_revision(build_graph):
+    issue = ClaimReview(claim="business.0", problem="unsupported", fix="P1 is about phones.")
+    gap = "The latest quarter is missing."
+    reviser = analyst_llm()
+    critic = critic_llm(critique(claim_issues=[issue], coverage_gaps=[gap]), critique())
+    out = await build_graph(provider(), reviser=reviser, critic=critic).ainvoke(request())
+    assert out["status"] == "completed"
+    assert out["revision_count"] == 1
+    [(_, prompt)] = reviser.calls
+    assert "business.0 (unsupported): P1 is about phones." in prompt
+    assert f"missing from the thesis: {gap}" in prompt
+
+
+async def test_data_gap_searches_the_filings_for_the_request(build_graph):
+    wanted = DataRequest(
+        question="legal proceedings and litigation", section="risk_factors", reason="no detail"
+    )
+    sec, reviser = FakeSec(), analyst_llm()
+    critic = critic_llm(critique(data_requests=[wanted]), critique())
+    graph = build_graph(provider(), sec=sec, reviser=reviser, critic=critic, top_k=1)
+    nodes, held = [], []
+    async for mode, event in graph.astream(request(), stream_mode=["updates", "values"]):
+        if mode == "values":
+            out = event
+        else:
+            nodes += list(event)
+            held += [e["retrieved"] for e in event.values() if "retrieved" in e]
+    assert nodes[-6:] == ["critic", "fetch_filings", "retrieve", "analyst", "critic", "finalize"]
+    before, after = held
+    assert after[: len(before)] == before  # cited IDs keep pointing at the same passages
+    [added] = after[len(before) :]
+    assert wanted.question in added["questions"]
+    assert out["searches"] == [{"question": wanted.question, "found": 1}]
+    assert out["data_requests"] == []
+    assert out["revision_count"] == 1
+    assert out["status"] == "completed"
+    [(_, prompt)] = reviser.calls
+    assert f"{wanted.question}: 1 new passages" in prompt
+    assert f'<passage id="P{len(after)}"' in prompt
+    assert f"- {wanted.question} (1 new passages)" in critic.calls[-1][1]
+
+
+async def test_cap_removes_unverified_numbers_and_lists_open_issues(build_graph):
+    disputed_number = Claim(text="Profit was {F1}.", evidence=["F1"])
+    disputed_words = Claim(text="Demand is unstoppable.", evidence=["P1"])
+    draft = {"bull": [INVENTED, disputed_number], "bear": [disputed_words]}
+    review = critique(
+        claim_issues=[
+            ClaimReview(claim="bull.1", problem="unsupported", fix="F1 is revenue, not $5bn."),
+            ClaimReview(claim="bear.0", problem="overclaim", fix="P1 does not say 100% of it."),
+        ],
+        coverage_gaps=["Margins are not discussed."],
+    )
+    reviser = analyst_llm(**draft)
+    out = await build_graph(
+        provider(), analyst=analyst_llm(**draft), reviser=reviser, critic=critic_llm(review)
+    ).ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert out["revision_count"] == 2
+    assert len(reviser.calls) == 2
+    assert nodes_run(out).count("critic") == 3
+    report = out["final_report"]
+    assert "999" not in report
+    assert "Profit was" not in report  # a numeric claim the review disputes goes too
+    assert "$5bn" not in report and "100%" not in report  # nor numbers from the review
+    assert "- Demand is unstoppable. [P1] _(disputed, see Issues)_" in report
+    assert "removed a bull claim that failed the evidence check" in report
+    assert "removed a bull claim with a number the review found unsupported" in report
+    assert 'disputed bear claim "Demand is unstoppable." (overclaim)' in report
+    assert "not covered: Margins are not discussed." in report
+    assert DISCLAIMER in report
+
+
+async def test_revision_limit_is_configurable(build_graph):
+    graph = build_graph(provider(), analyst=analyst_llm(bull=[INVENTED]), max_revisions=0)
+    out = await graph.ainvoke(request())
+    assert out["revision_count"] == 0
+    assert out["status"] == "completed_with_warnings"
+    assert "999" not in out["final_report"]
+
+
+async def test_failed_revision_publishes_the_checked_part_of_the_first_draft(build_graph):
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[INVENTED]),
+        reviser=FakeLLM(LLMError("timed out")),
+    )
+    out = await graph.ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert "999" not in out["final_report"]
+    assert "revision unavailable: timed out" in out["final_report"]
+    assert "**Revenue was $478.8B. [F1]**" in out["final_report"]
+    assert nodes_run(out) == ["planner", "analyst", "critic"]
+
+
+async def test_unavailable_critic_is_stated_in_the_report(build_graph):
+    out = await build_graph(provider(), critic=FakeLLM(LLMError("rate limited"))).ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert out["revision_count"] == 0
+    assert "support and coverage were not checked: rate limited" in out["final_report"]
+
+
+async def test_sec_outage_during_a_requested_search_keeps_the_draft(build_graph, tmp_path):
+    class Flaky:
+        def __init__(self):
+            self.real, self.down = edgar_provider(tmp_path), False
+
+        async def get_filings(self, ticker):
+            if self.down:
+                raise FilingsError("503")
+            return await self.real.get_filings(ticker)
+
+        async def get_document(self, accession):
+            return await self.real.get_document(accession)
+
+    filings = Flaky()
+    wanted = DataRequest(question="liquidity", section="mdna", reason="missing")
+
+    def review(_):
+        filings.down = True
+        return critique(data_requests=[wanted])
+
+    out = await build_graph(provider(), filings=filings, critic=FakeLLM(review)).ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert "evidence not obtained: liquidity" in out["final_report"]
+    assert "**Revenue was $478.8B. [F1]**" in out["final_report"]
+    assert out["errors"].count("filings unavailable: 503") == 1  # both loops hit it

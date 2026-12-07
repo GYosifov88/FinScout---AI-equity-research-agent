@@ -2,7 +2,7 @@ import pytest
 
 from app.evidence.models import Figure
 from app.llm.schemas import Claim, Thesis
-from app.verification.claims import check_thesis
+from app.verification.claims import check_thesis, tidy
 
 FIGURES = {
     "F1": Figure(
@@ -68,3 +68,11 @@ def test_supported_claims_pass(text, evidence):
 )
 def test_unsupported_claims_are_reported(text, evidence, expected):
     assert expected in problems(text, *evidence)
+
+
+def test_citation_marks_after_the_sentence_move_into_the_evidence():
+    marked = Claim(text="Demand held. {P1} {F1}", evidence=[])
+    cleaned = tidy(thesis(marked))
+    assert cleaned.trend[1] == Claim(text="Demand held.", evidence=["P1", "F1"])
+    assert cleaned.headline == thesis(marked).headline  # a value in the sentence stays
+    assert check_thesis(cleaned, FIGURES, PASSAGES) == []

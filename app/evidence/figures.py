@@ -7,7 +7,7 @@ bases: a figure that cannot be computed safely is left out.
 
 import datetime as dt
 
-from app.evidence.models import Figure, Unit, format_value
+from app.evidence.models import Figure, Style, Unit, format_value
 from app.tools.filings import CompanyFacts, FactValue
 from app.tools.market import MarketSnapshot
 
@@ -56,6 +56,7 @@ class _Table:
         source_url: str,
         currency: str | None = None,
         inputs: tuple[Figure, ...] = (),
+        style: Style | None = None,
     ) -> Figure | None:
         if value is None:
             return None
@@ -72,6 +73,7 @@ class _Table:
             display=format_value(value, unit, currency),
             source_url=source_url,
             inputs=[i.id for i in inputs],
+            style=style,
         )
         self.figures.append(figure)
         return figure
@@ -232,6 +234,7 @@ def _revenue_cagr(table: _Table, facts: CompanyFacts, end: dt.date, years: int =
             "change",
             facts.source_url,
             inputs=(first, last),
+            style="annual",
         )
 
 
@@ -307,7 +310,7 @@ def _market(
         ("6 months", price.change_6m),
         ("1 year", price.change_1y),
     ):
-        table.add(f"Share price change over {label}", on_date, change, "change", url)
+        table.add(f"Share price change over {label}", on_date, change, "change", url, style="move")
     for label, level in (
         ("52-week high closing price", price.high_52w_close),
         ("52-week low closing price", price.low_52w_close),
@@ -321,6 +324,7 @@ def _market(
                 "change",
                 url,
                 inputs=(close, mark),
+                style="position",
             )
 
     cap = table.add("Market capitalisation", fetched, stats.market_cap, "money", url, currency)

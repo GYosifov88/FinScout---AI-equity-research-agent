@@ -10,7 +10,7 @@ from app.llm.schemas import Thesis
 from app.llm.structured import LLMError, StructuredLLM
 from app.tools.filings import CompanyFacts
 from app.tools.market import MarketSnapshot
-from app.verification.claims import check_thesis
+from app.verification.claims import check_thesis, tidy
 
 
 def passage_ids(state: ResearchState) -> dict[str, dict]:
@@ -41,8 +41,10 @@ def build_prompt(state: ResearchState, figures: list[Figure], passages: dict[str
         + "\n".join(f"- {q['text']}" for q in state.get("plan", []))
     )
     if figures:
-        rows = "\n".join(f"{f.id} | {f.label} | {f.period} | {f.display}" for f in figures)
-        parts.append(f"## Figures (ID | what | period | value)\n{rows}")
+        rows = "\n".join(
+            f"{f.id} | {f.label} | {f.period} | {f.words or f.display}" for f in figures
+        )
+        parts.append(f"## Figures (ID | what | period | prints as)\n{rows}")
     else:
         parts.append("## Figures\nNone are available.")
     blocks = "\n\n".join(_passage_block(i, p) for i, p in passages.items())
@@ -77,14 +79,15 @@ def make_analyst_node(llm: StructuredLLM):
                 "status": "failed",
                 "errors": [*errors, f"analyst unavailable: {e}"],
             }
+        thesis = tidy(result.output)
         issues = check_thesis(
-            result.output,
+            thesis,
             {f.id: f for f in figures},
             {i: p["text"] for i, p in passages.items()},
         )
         return {
             "figures": dumped,
-            "draft": result.output.model_dump(),
+            "draft": thesis.model_dump(),
             "draft_issues": [i.model_dump() for i in issues],
             "usage": [*usage, {"node": "analyst", **asdict(result.usage)}],
         }

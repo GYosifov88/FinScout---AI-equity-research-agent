@@ -12,9 +12,8 @@ import re
 from pydantic import BaseModel
 
 from app.evidence.models import Figure
+from app.evidence.wording import PLACEHOLDER, fill
 from app.llm.schemas import THESIS_SECTIONS, Claim, Thesis
-
-PLACEHOLDER = re.compile(r"\{\s*([A-Za-z]+\d+)\s*\}")
 
 _MONTH = (
     r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
@@ -54,6 +53,25 @@ def cited_ids(claim: Claim) -> list[str]:
     return list(dict.fromkeys([*listed, *PLACEHOLDER.findall(claim.text)]))
 
 
+# IDs tacked on after the sentence are citation marks, not places for a value.
+_CITATION_TAIL = re.compile(rf"(?<=[.!?])(?:\s*{PLACEHOLDER.pattern})+\s*$")
+
+
+def tidy(thesis: Thesis) -> Thesis:
+    """Moves trailing citation marks out of each claim's text and into its evidence."""
+
+    def clean(claim: Claim) -> Claim:
+        text = _CITATION_TAIL.sub("", claim.text)
+        return claim if text == claim.text else Claim(text=text, evidence=cited_ids(claim))
+
+    return Thesis(
+        **{
+            section: clean(value) if isinstance(value, Claim) else [clean(c) for c in value]
+            for section, value in ((s, getattr(thesis, s)) for s in THESIS_SECTIONS)
+        }
+    )
+
+
 def _numbers(text: str) -> list[tuple[str, float]]:
     """(as written, value) for each number, ignoring dates and bare years."""
     text = _DATES.sub(" ", text)
@@ -79,6 +97,8 @@ def _problems(claim: Claim, figures: dict[str, Figure], passages: dict[str, str]
         problems.append(f"unknown evidence: {', '.join(unknown)}")
     if wrong := [i for i in PLACEHOLDER.findall(claim.text) if i not in figures]:
         problems.append(f"placeholders must name figures, not: {', '.join(wrong)}")
+    elif contradictions := fill(claim.text, figures)[1]:
+        problems.append(f"direction words contradict the figure: {', '.join(contradictions)}")
 
     text = PLACEHOLDER.sub(" ", claim.text)
     if "{" in text or "}" in text:

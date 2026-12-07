@@ -35,3 +35,24 @@ class Thesis(BaseModel):
 
 
 THESIS_SECTIONS = tuple(Thesis.model_fields)
+
+
+class ClaimReview(BaseModel):
+    claim: str = Field(description="ID of the claim, such as bull.0")
+    problem: Literal["unsupported", "overclaim", "advice"]
+    fix: str = Field(description="What is wrong and what would put it right, in one sentence")
+
+
+class DataRequest(BaseModel):
+    question: str = Field(description="The missing text, worded like the filing passage wanted")
+    section: PlanSection
+    reason: str
+
+
+class Critique(BaseModel):
+    """There is no verdict field: it follows from the lists, in Python."""
+
+    claim_issues: list[ClaimReview]
+    coverage_gaps: list[str] = Field(description="Points the evidence covers but the draft omits")
+    data_requests: list[DataRequest] = Field(description="Evidence missing from what was given")
+    confidence: float = Field(description="0 to 1: how well the evidence supports the thesis")

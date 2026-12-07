@@ -22,6 +22,11 @@ _NOUN = re.compile(
     r"(?:of|was|were|is) $",
     re.IGNORECASE,
 )
+_BEFORE_NUMBER = re.compile(
+    rf"\b(?P<word>{_UP}|{_DOWN}|increase|rise|gain|decrease|decline|drop|fall)"
+    r"(?: (?:by|of|a|about|roughly|nearly|around|just|more than|less than))* [+$]?$",
+    re.IGNORECASE,
+)
 _BARE_GROWTH = re.compile("growth $", re.IGNORECASE)
 _YEARLY = re.compile(" (?:a year|per year|annually)(?![a-z])", re.IGNORECASE)
 # Wording that already says an amount is below zero.
@@ -36,6 +41,12 @@ def _contradicts(word: str, value: float) -> bool:
     if re.fullmatch(f"{_DOWN}|decrease|decline|drop|fall|below", word):
         return value > 0
     return False
+
+
+def wrong_direction(before: str, value: float) -> str | None:
+    """The word leading up to a typed number, if it contradicts the sign of `value`."""
+    match = _BEFORE_NUMBER.search(before)
+    return match["word"] if match and _contradicts(match["word"], value) else None
 
 
 def fill(text: str, figures: dict[str, Figure]) -> tuple[str, list[str]]:

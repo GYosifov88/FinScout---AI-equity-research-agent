@@ -14,8 +14,11 @@ class ResearchState(TypedDict, total=False):
     figures: list[dict[str, Any]]  # citable reported and derived numbers (F1, F2, ...)
     draft: dict[str, Any]  # the Thesis; figures are still placeholders
     draft_issues: list[dict[str, Any]]  # claims that failed the evidence check
-    critique: dict[str, Any]
+    critique: dict[str, Any]  # the LLM review, the verdict and the next step
     revision_count: int
+    revision_failed: bool  # the previous draft stands
+    data_requests: list[dict[str, Any]]  # what the critic wants fetched, until retrieve has run
+    searches: list[dict[str, Any]]  # requests already searched, with what they added
     final_report: str
     sources: list[str]
     status: Status

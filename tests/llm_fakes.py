@@ -4,7 +4,7 @@ from collections.abc import Callable
 
 from pydantic import BaseModel
 
-from app.llm.schemas import Claim, ResearchPlan, ResearchQuestion, Thesis
+from app.llm.schemas import Claim, Critique, ResearchPlan, ResearchQuestion, Thesis
 from app.llm.structured import LLMError, Result, Usage
 
 PLAN = ResearchPlan(
@@ -55,3 +55,14 @@ def thesis(**overrides) -> Thesis:
 
 def analyst_llm(**overrides) -> FakeLLM:
     return FakeLLM(thesis(**overrides))
+
+
+def critique(confidence=0.8, **findings) -> Critique:
+    empty = {"claim_issues": [], "coverage_gaps": [], "data_requests": []}
+    return Critique(**{**empty, **findings}, confidence=confidence)
+
+
+def critic_llm(*reviews: Critique) -> FakeLLM:
+    """Gives each review in turn and then repeats the last; with none, every draft passes."""
+    queue = list(reviews) or [critique()]
+    return FakeLLM(lambda _: queue.pop(0) if len(queue) > 1 else queue[0])

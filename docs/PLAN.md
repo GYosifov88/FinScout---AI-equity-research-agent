@@ -13,7 +13,7 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
 | S1: data tools + RAG | Done, in `main` |
-| S2: reasoning loop | `feat/s2-analyst` built, awaiting review; `feat/s2-critic-loop` not started |
+| S2: reasoning loop | `feat/s2-analyst` done, in `main`; `feat/s2-critic-loop` built, awaiting review |
 | S3: serve + automate | Not started |
 | S4: stretch | Not started |
 
@@ -116,6 +116,32 @@ Routing:
 
 **Done when:** tests cover pass, one revision, data gap, cap reached, and a planted fake number being caught.
 
+### As built: `feat/s2-critic-loop`
+
+- **Graph:** `analyst → critic`, then `finalize`, `analyst` or `fetch_filings → retrieve → analyst`.
+- **Number check** (`app/verification`): runs first inside the critic node. A typed number may be rounded to its written digits or rescaled, but not change unit, scale, sign or period. A bare table cell has a scale only if its passage states one. Placeholders are checked for the period the sentence gives them and for units typed around them. This replaces the exact-copy rule of `feat/s2-analyst`.
+- **LLM critic** (flagship): `unsupported`, `overclaim` and `advice` per claim, coverage gaps, data requests (at most 3) and a confidence. The verdict is computed in Python from both results, so the model has no way to lift a rejection.
+- **What costs a revision** (tuned for cost): a claim rejected by the number check, or found unsupported, overclaimed or advice. Coverage gaps and data requests alone do not; they are listed as open issues. This narrows the routing above.
+- **Revisions** get the previous draft with every finding. They use the cheap model; `REVISION_ROLE` changes that. Only the critic is on the flagship.
+- **Data gap:** searched only when a revision is happening anyway. The request becomes a retrieval query. New passages are appended, so cited IDs do not move. Only the latest 10-K and 10-Q can be searched.
+- **At the cap:** claims the number check rejects and numeric claims the critic disputes are removed; other disputed claims stay, marked. Open issues are listed, with numbers in the model's comments blanked.
+- **Failures:** if a revision call fails, the reviewed draft is published under the same rules. If the critic is unavailable, the number check still applies and the report says the rest was not checked.
+
+Limits of the number check: it does not tell what a number is about (revenue presented as profit is left to the critic), reads no amounts written in words, and misses two periods swapped inside one clause.
+
+Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning. Costs are worked out from the logged tokens at the prices above.
+
+| Ticker | Revisions | Cost before | Revisions after | Cost after | Status after |
+|---|---|---|---|---|---|
+| AAPL | 2 | $0.17 | 0 | $0.03 | completed_with_warnings (open gaps) |
+| INTC | 2 | $0.24 | 1 | $0.09 | completed_with_warnings (open gaps) |
+| JPM | 1 | $0.10 | 0 | $0.03 | completed_with_warnings (open gaps) |
+
+- Before tuning, no draft passed its first review, and every live finding from the critic was a coverage gap or data request.
+- After it, INTC's one revision was for two unsupported claims, and the cheap model fixed both.
+- The number check rejected nothing in the tuned runs. An earlier INTC rejection was a false one (a multi-year growth rate held to another figure's year), now fixed and replayed against INTC's figures.
+- In a separate probe with planted errors, the critic flagged all four: a mislabelled figure, an unsupported sentence, an overclaim and advice. It was not repeated after the prompt change.
+
 ## S3: serve + automate
 
 - **`feat/s3-api`**: async job endpoints, `X-API-Key`, ticker validation, run timeout, concurrency 1, same-day result reuse, interrupted runs marked failed on startup.
@@ -170,6 +196,7 @@ Checkpointed state holds references and compact data; raw filings stay in the ca
 - A `gpt-6.1-sol` call is about $0.054, a luna call under $0.003.
 - First-pass success (one critic) is about **$0.06**.
 - Worst case (three critic calls and two revisions) is about **$0.28**.
+- Measured in S2: $0.03 for a report that passes first time, $0.09 with one revision.
 
 ## Git workflow
 

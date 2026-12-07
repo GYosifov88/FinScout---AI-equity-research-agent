@@ -1,10 +1,12 @@
-"""Structural check of a thesis: every claim cites evidence that exists, and types no number
-that its evidence does not contain.
+"""Deterministic check of a thesis, run before the LLM critic and not open to its judgement.
 
-Figures reach the report through `{F3}` placeholders, which Python fills in. A number typed
-into the text instead must appear as written in a cited passage or figure, which rules out
-the model's own arithmetic. Whether a number is used with the right unit and period is the
-critic branch's number checker.
+Every claim must cite evidence that exists. Figures reach the report through `{F3}`
+placeholders, which Python fills in, so their value and unit are right by construction; what
+is checked there is the period the sentence gives them and any unit typed around them. A number
+typed into the text must match a cited figure or passage in value, unit and period.
+
+Not checked: whether a figure or passage is about what the sentence says it is about, and
+amounts written in words ("doubled", "two billion"). Those are the LLM critic's job.
 """
 
 import re
@@ -12,24 +14,21 @@ import re
 from pydantic import BaseModel
 
 from app.evidence.models import Figure
-from app.evidence.wording import PLACEHOLDER, fill
+from app.evidence.wording import PLACEHOLDER, fill, wrong_direction
 from app.llm.schemas import THESIS_SECTIONS, Claim, Thesis
-
-_MONTH = (
-    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
-    r"Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+from app.verification.numbers import (
+    Number,
+    match_figure,
+    match_passage,
+    parse_numbers,
+    table_scale,
 )
-_DATES = re.compile(
-    rf"\b\d{{4}}-\d{{2}}-\d{{2}}\b|\b{_MONTH}\.? \d{{1,2}}\b(?![.,]?\d|%)|\b\d{{1,2}} {_MONTH}\b"
+from app.verification.periods import (
+    Named,
+    clause_periods,
+    figure_mismatch,
+    passage_mismatch,
 )
-# Digits that are part of a name (10-K, 52-week, A19, 5G, COVID-19) are not numbers.
-_NUMBER = re.compile(
-    r"(?<![A-Za-z0-9.,])(?<![A-Za-z]-)"
-    r"(\d+(?:,\d{3})*(?:\.\d+)?)"
-    r"(?:(?:bn|[KMBTx])(?![A-Za-z0-9]))?"
-    r"(?![A-Za-z0-9]|-[A-Za-z]|,\d{3})"
-)
-_YEAR = re.compile(r"(?:19|20)\d\d")
 
 
 class ClaimIssue(BaseModel):
@@ -72,21 +71,120 @@ def tidy(thesis: Thesis) -> Thesis:
     )
 
 
-def _numbers(text: str) -> list[tuple[str, float]]:
-    """(as written, value) for each number, ignoring dates and bare years."""
-    text = _DATES.sub(" ", text)
-    found = []
-    for match in _NUMBER.finditer(text):
-        digits = match[1]
-        money = text[: match.start()].endswith("$")
-        percent = text[match.end() :].startswith(("%", " percent"))
-        if _YEAR.fullmatch(digits) and not money and not percent:
-            continue
-        found.append((match[0], float(digits.replace(",", ""))))
-    return found
+_UNIT_BEFORE = re.compile(r"(?:[$€£¥]|\b(?:USD|EUR) )\s?$")
+_UNIT_AFTER = re.compile(
+    r"\s*(?:%|(?:per ?cent|percentage[ -]points?|basis points|points?|thousand|million|billion"
+    r"|trillion|bn|times|x|dollars)\b)"
+)
+_LOSS = re.compile(r"\b(?:loss(?:es)?|negative|outflow|deficit|used)\b", re.IGNORECASE)
 
 
-def _problems(claim: Claim, figures: dict[str, Figure], passages: dict[str, str]) -> list[str]:
+def is_numeric(claim: Claim) -> bool:
+    return bool(PLACEHOLDER.search(claim.text) or parse_numbers(claim.text))
+
+
+def _added_units(text: str, figures: dict[str, Figure]) -> list[str]:
+    """Placeholders given a unit by hand, which then prints twice or contradicts the figure's."""
+    wrong = []
+    for match in PLACEHOLDER.finditer(text):
+        shares = figures[match[1]].unit == "shares"
+        after = text[match.end() :]
+        if (
+            _UNIT_BEFORE.search(text[: match.start()])
+            or _UNIT_AFTER.match(after)
+            or (shares and re.match(r"\s*shares\b", after))
+        ):
+            wrong.append(match[1])
+    return wrong
+
+
+def _sign_problem(n: Number, figure: Figure, before: str, clause: str) -> str | None:
+    if figure.unit in ("change", "points"):
+        if word := wrong_direction(before, figure.value):
+            return f'"{word}" for {figure.id}'
+    elif figure.value < 0 and not (n.minus or _LOSS.search(clause)):
+        return f"{figure.id} is negative"
+    if n.minus and figure.value > 0:
+        return f"{figure.id} is positive"
+    return None
+
+
+def _typed_number(
+    n: Number,
+    clause: str,
+    named: Named,
+    figures: list[Figure],
+    passages: dict[str, dict],
+    stated: list[Figure],
+) -> str | None:
+    """Why a number written into the clause is not supported by the cited evidence."""
+    at = clause.find(n.written)
+    before = clause[:at] if at >= 0 else ""
+    reasons, unit_differs = [], False
+    for figure in figures:
+        found = match_figure(n, figure)
+        unit_differs |= found == "other_unit"
+        if found == "yes":
+            if sign := _sign_problem(n, figure, before, clause):
+                reasons.append(f"sign differs from the figure: {sign}")
+            elif period := figure_mismatch(figure, named, stated):
+                reasons.append(
+                    f"period differs from the evidence: {n.written} is said to be {period}, "
+                    f"but {figure.id} is for {figure.period}"
+                )
+            else:
+                return None
+        # "3 months" or "3 years" taken from the figure's own description
+        if n.kind == "plain" and not n.scaled:
+            described = parse_numbers(f"{figure.label}. {figure.period}")
+            if any(d.value == n.value for d in described):
+                return None
+    for passage_id, passage in passages.items():
+        text = passage["text"]
+        found = match_passage(n, parse_numbers(text), table_scale(text))
+        unit_differs |= found == "other_unit"
+        if found == "yes":
+            if period := passage_mismatch(named, text, passage["form"], passage["report_date"]):
+                reasons.append(
+                    f"period differs from the evidence: {n.written} is said to be {period}, "
+                    f"which {passage_id} does not say"
+                )
+            else:
+                return None
+    if reasons:
+        return reasons[0]
+    if unit_differs:
+        return f"unit or scale differs from the cited evidence: {n.written}"
+    return f"numbers not found in the cited evidence: {n.written}"
+
+
+def _number_problems(
+    claim: Claim, figures: dict[str, Figure], passages: dict[str, dict]
+) -> list[str]:
+    ids = cited_ids(claim)
+    cited = [figures[i] for i in ids if i in figures]
+    quoted = {i: passages[i] for i in ids if i in passages}
+    placed = set(PLACEHOLDER.findall(claim.text))
+    written = parse_numbers(PLACEHOLDER.sub(" ", claim.text))
+    stated = [
+        f for f in cited if f.id in placed or any(match_figure(n, f) == "yes" for n in written)
+    ]
+    problems = []
+    for part, named in clause_periods(claim.text):
+        typed = PLACEHOLDER.sub(" ", part)
+        for figure in (figures[i] for i in PLACEHOLDER.findall(part) if i in figures):
+            if period := figure_mismatch(figure, named, stated):
+                problems.append(
+                    f"period differs from the evidence: {{{figure.id}}} is said to be {period}, "
+                    f"but is for {figure.period}"
+                )
+        for n in parse_numbers(typed):
+            if problem := _typed_number(n, typed, named, cited, quoted, stated):
+                problems.append(problem)
+    return list(dict.fromkeys(problems))
+
+
+def _problems(claim: Claim, figures: dict[str, Figure], passages: dict[str, dict]) -> list[str]:
     if not claim.text.strip():
         return ["the claim is empty"]
     ids = cited_ids(claim)
@@ -97,26 +195,22 @@ def _problems(claim: Claim, figures: dict[str, Figure], passages: dict[str, str]
         problems.append(f"unknown evidence: {', '.join(unknown)}")
     if wrong := [i for i in PLACEHOLDER.findall(claim.text) if i not in figures]:
         problems.append(f"placeholders must name figures, not: {', '.join(wrong)}")
-    elif contradictions := fill(claim.text, figures)[1]:
-        problems.append(f"direction words contradict the figure: {', '.join(contradictions)}")
+    else:
+        if contradictions := fill(claim.text, figures)[1]:
+            problems.append(f"direction words contradict the figure: {', '.join(contradictions)}")
+        if doubled := _added_units(claim.text, figures):
+            problems.append(f"a unit was typed around a placeholder: {', '.join(doubled)}")
 
     text = PLACEHOLDER.sub(" ", claim.text)
     if "{" in text or "}" in text:
         problems.append("a placeholder is malformed")
-
-    sources = [passages[i] for i in ids if i in passages]
-    for figure in (figures[i] for i in ids if i in figures):
-        sources += [figure.display, figure.label, figure.period]
-    supported = {value for source in sources for _, value in _numbers(source)}
-    if typed := [written for written, value in _numbers(text) if value not in supported]:
-        problems.append(f"numbers not found in the cited evidence: {', '.join(typed)}")
-    return problems
+    return [*problems, *_number_problems(claim, figures, passages)]
 
 
 def check_thesis(
-    thesis: Thesis, figures: dict[str, Figure], passages: dict[str, str]
+    thesis: Thesis, figures: dict[str, Figure], passages: dict[str, dict]
 ) -> list[ClaimIssue]:
-    """`passages` maps passage IDs to their text."""
+    """`passages` maps passage IDs to passages: their text, form and report date."""
     return [
         ClaimIssue(section=section, index=index, problems=problems)
         for section, index, claim in claims_of(thesis)

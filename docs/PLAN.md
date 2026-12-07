@@ -1,6 +1,6 @@
 # FinScout: implementation plan (S0–S4)
 
-_Approved 2026-12-02. Status updated 2026-12-04._
+_Approved 2026-12-02. Status updated 2026-12-07._
 
 FinScout turns a ticker into a cited equity thesis through a LangGraph self-critique loop, served by FastAPI and orchestrated by n8n. It is a learning project: no trades, no personal advice, no real-time data. The requirements are in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md).
 
@@ -12,12 +12,12 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 |---|---|
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
-| S1: data tools + RAG | Market data, EDGAR and RAG in `main`; addition `feat/s1-business` built, awaiting review |
-| S2: reasoning loop | Not started |
+| S1: data tools + RAG | Done, in `main` |
+| S2: reasoning loop | `feat/s2-analyst` built, awaiting review; `feat/s2-critic-loop` not started |
 | S3: serve + automate | Not started |
 | S4: stretch | Not started |
 
-Live OpenAI access to the configured models has to be confirmed with `uv run python scripts/check_openai.py`.
+All three configured models answered `scripts/check_openai.py` on 2026-12-07.
 
 ## Decisions
 
@@ -89,6 +89,23 @@ ETFs and 20-F/40-F filers get a clear "unsupported" result. The MVP accepts only
 - **`feat/s2-analyst`**: real planner; structured thesis where each claim lists evidence IDs. Python precomputes all derived figures (growth, margins).
 - **`feat/s2-critic-loop`**: a **deterministic number checker** (value, unit, period, rounding tolerance against the cited evidence) runs first, then the LLM critic checks coverage and overclaiming. The LLM cannot overrule a checker failure.
 
+### As built: `feat/s2-analyst`
+
+- **Graph:** `market_data → planner → fetch_filings → retrieve → analyst → finalize`. The planner moved after market data (the brief has it first), so it knows the company's sector and no model call is spent on an unsupported ticker.
+- **Planner:** up to 6 questions, each with a target section (`business`, `mdna`, `risk_factors`), every section covered. Default questions stand in if the model fails.
+- **Retrieval:** a question searches its section plus `full_document` text, and everything if that matches nothing. MD&A questions split their results between the 10-K and the 10-Q.
+- **Figures** (`app/evidence`): growth, margins and their changes, free cash flow, 3-year revenue CAGR, balance-sheet ratios and price position, computed in Python with IDs and inputs. No change is computed from or into a loss, or across different XBRL tags or period lengths.
+- **Thesis:** headline, business, trend, bull, bear, risks, valuation. Each claim lists evidence IDs. Figures are written as `{F3}` placeholders that Python fills in.
+- **Evidence check** (`app/verification/claims.py`): unknown or missing IDs, and typed numbers that are not written in the cited evidence. Failing claims are left out of the report and listed as issues.
+
+For the critic branch:
+
+- The number checker still has to verify **unit and period**: a number copied from a passage passes today even if the claim attaches it to the wrong thing.
+- Nothing checks that a cited passage actually supports its sentence.
+- Feed `draft_issues` to the first revision, and give revisions the flagship model.
+
+Live runs on AAPL, INTC, MSFT and JPM (2026-12-07): all completed with no claim rejected. A run used about 11–12k input and 3–5k output tokens, about $0.003 on gpt-6-luna.
+
 Routing:
 
 - Pass → `finalize`.
@@ -120,7 +137,7 @@ Routing:
 
 ## Repo structure and module boundaries
 
-The brief's layout, plus `app/config.py`, `app/verification/` (number checker, S2) and `scripts/`.
+The brief's layout, plus `app/config.py`, `app/evidence/` and `app/verification/` (S2) and `scripts/`.
 
 | Module | Owns | Must not |
 |---|---|---|
@@ -128,7 +145,8 @@ The brief's layout, plus `app/config.py`, `app/verification/` (number checker, S
 | `app/graph` | state, nodes, routing | call yfinance or EDGAR directly |
 | `app/tools` | external data → Pydantic | call LLMs |
 | `app/llm` | model factory, prompt files | know about HTTP |
-| `app/verification` | pure number checks | use network or LLMs |
+| `app/evidence` | reported and derived figures | use network or LLMs |
+| `app/verification` | pure claim and number checks | use network or LLMs |
 | `app/storage` | runs, cache, checkpointer | know the graph's logic |
 | `n8n` | schedule, delivery | hold LLM logic |
 

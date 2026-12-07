@@ -1,0 +1,70 @@
+import pytest
+
+from app.evidence.models import Figure
+from app.llm.schemas import Claim, Thesis
+from app.verification.claims import check_thesis
+
+FIGURES = {
+    "F1": Figure(
+        id="F1",
+        label="Share price change over 3 months",
+        period="as of 2026-12-02",
+        value=0.151,
+        unit="change",
+        display="+15.1%",
+        source_url="u",
+    )
+}
+PASSAGES = {
+    "P1": "The Company released iPhone 17. Services net sales rose 14% to $109,158 million "
+    "during 2026."
+}
+
+
+def thesis(claim: Claim) -> Thesis:
+    good = Claim(text="The price moved {F1}.", evidence=["F1"])
+    return Thesis(
+        headline=good, business=[], trend=[good, claim], bull=[], bear=[], risks=[], valuation=[]
+    )
+
+
+def problems(text: str, *evidence: str) -> str:
+    issues = check_thesis(thesis(Claim(text=text, evidence=list(evidence))), FIGURES, PASSAGES)
+    assert all((i.section, i.index) == ("trend", 1) for i in issues)
+    return "; ".join(p for i in issues for p in i.problems)
+
+
+@pytest.mark.parametrize(
+    ("text", "evidence"),
+    [
+        ("The price moved {F1} over 3 months.", ["F1"]),
+        ("The price moved {F1}.", []),  # the placeholder is itself a citation
+        ("Services net sales rose 14% to $109,158 million.", ["P1"]),
+        ("The price moved +15.1% over 3 months.", ["F1"]),  # copied, not computed
+        ("The iPhone 17 and A19 chip sit near the 52-week high noted in the 10-K.", ["P1"]),
+        ("In fiscal 2026, as of December 2, 2026 (2026-12-02), demand held.", ["P1"]),
+        ("Bracketed IDs are tolerated.", ["[P1]"]),
+    ],
+)
+def test_supported_claims_pass(text, evidence):
+    assert problems(text, *evidence) == ""
+
+
+@pytest.mark.parametrize(
+    ("text", "evidence", "expected"),
+    [
+        ("Demand is strong.", [], "no evidence"),
+        ("Demand is strong.", ["P9"], "unknown evidence: P9"),
+        ("It moved {F7}.", ["F1"], "unknown evidence: F7"),
+        ("It says {P1}.", ["P1"], "placeholders must name figures"),
+        ("It moved {F1.", ["F1"], "malformed"),
+        ("Services rose by 12%.", ["P1"], "12"),
+        ("The price moved about 15%.", ["F1"], "15"),  # rounding is not copying
+        ("Services net sales reached $109.2 billion.", ["P1"], "109.2"),  # unit conversion
+        ("Services rose 14%.", ["F1"], "14"),  # the passage holding it is not cited
+        ("It spent $2,000 on it.", ["P1"], "2,000"),
+        ("  ", ["P1"], "empty"),
+    ],
+)
+def test_unsupported_claims_are_reported(text, evidence, expected):
+    assert expected in problems(text, *evidence)

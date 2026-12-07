@@ -16,12 +16,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.main import make_filings_provider, make_retriever
 from app.api.schemas import ResearchRequest
 from app.config import get_settings
-from app.graph.nodes import planner
+from app.graph.planner import DEFAULT_PLAN
 from app.tools.filings import FilingsError
-from app.tools.retrieval import RetrievalError
+from app.tools.retrieval import Query, RetrievalError
 
 
-async def run(ticker: str, questions: list[str]) -> int:
+async def run(ticker: str, queries: list[Query]) -> int:
     filings, retriever = make_filings_provider(), make_retriever()
     try:
         bundle = await filings.get_filings(ticker)
@@ -34,16 +34,16 @@ async def run(ticker: str, questions: list[str]) -> int:
         passages = await retriever.search(
             ticker,
             [f.accession for f in bundle.filings],
-            questions,
+            queries,
             get_settings().retrieval_top_k,
         )
     except (FilingsError, RetrievalError) as e:
         print(f"{type(e).__name__}: {e}")
         return 1
 
-    for question in questions:
-        print(f"\n## {question}")
-        for p in (p for p in passages if question in p.questions):
+    for query in queries:
+        print(f"\n## {query.text} (target: {query.section or 'any section'})")
+        for p in (p for p in passages if query.text in p.questions):
             print(f"  [{p.score:.2f}] {p.form} {p.report_date}, {p.section_title}")
             print(f"         {' '.join(p.text.split())[:220]}")
     print(f"\n{len(passages)} passages; SEC requests this run: {filings.request_count}")
@@ -56,8 +56,8 @@ def main() -> int:
         return 2
     sys.stdout.reconfigure(encoding="utf-8")
     ticker = ResearchRequest(ticker=sys.argv[1]).ticker
-    questions = sys.argv[2:] or planner({"ticker": ticker})["plan"]
-    return asyncio.run(run(ticker, questions))
+    queries = [Query(text=q) for q in sys.argv[2:]] or DEFAULT_PLAN
+    return asyncio.run(run(ticker, queries))
 
 
 if __name__ == "__main__":

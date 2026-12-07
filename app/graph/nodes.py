@@ -13,25 +13,7 @@ from app.tools.market import (
     TickerNotFound,
     UnsupportedSecurity,
 )
-from app.tools.retrieval import RetrievalError, Retriever
-
-DISCLAIMER = "Educational, not financial advice."
-
-
-def planner(state: ResearchState) -> dict:
-    """S0 stub: S2 replaces this with an LLM-built research plan."""
-    # Worded like filing text: they are also the retrieval queries.
-    return {
-        "plan": [
-            "What products and services does the company sell?",
-            "Results of operations: what drove changes in revenue, gross margin and "
-            "operating income?",
-            "What are the most significant risks to the business?",
-        ],
-        "revision_count": 0,
-        "errors": [],
-        "status": "running",
-    }
+from app.tools.retrieval import Query, RetrievalError, Retriever
 
 
 def make_market_data_node(provider: MarketDataProvider):
@@ -94,7 +76,13 @@ def make_retrieve_node(filings_provider: FilingsProvider, retriever: Retriever, 
             except (FilingsError, RetrievalError) as e:
                 problems.append(f"could not index the {filing['form']}: {e}")
         try:
-            passages = await retriever.search(ticker, indexed, state["plan"], top_k)
+            # Results are discussed per period: without a share of its own, a newer 10-Q
+            # loses to the longer 10-K and the latest quarter goes unexplained.
+            queries = [
+                Query.model_validate(q | {"each_filing": q["section"] == "mdna"})
+                for q in state["plan"]
+            ]
+            passages = await retriever.search(ticker, indexed, queries, top_k)
         except RetrievalError as e:
             passages = []
             problems.append(f"retrieval unavailable: {e}")
@@ -104,50 +92,3 @@ def make_retrieve_node(filings_provider: FilingsProvider, retriever: Retriever, 
         }
 
     return retrieve
-
-
-def _excerpt(text: str, limit: int = 200) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else f"{flat[:limit].rsplit(' ', 1)[0]}..."
-
-
-def finalize(state: ResearchState) -> dict:
-    """S0/S1 stub report: S2 replaces the body with the reviewed thesis."""
-    errors = state.get("errors", [])
-    if state.get("status") == "failed":
-        status, lines = "failed", [f"# {state['ticker']}: research not completed"]
-    else:
-        status = "completed_with_warnings" if errors else "completed"
-        lines = [
-            f"# {state['ticker']} research (stub)",
-            f"Plan: {'; '.join(state.get('plan', []))}",
-        ]
-        if market := state.get("market_data"):
-            price = market["price"]
-            lines.append(
-                f"Last close: {price['last_close']:.2f} {market.get('currency') or ''} "
-                f"on {price['last_close_date']} [{market['source']}]"
-            )
-        for filing in state.get("filings", []):
-            sections = ", ".join(s["name"] for s in filing["sections"])
-            lines.append(
-                f"{filing['form']} for {filing['report_date']}, filed {filing['filing_date']} "
-                f"(sections: {sections}) [{filing['url']}]"
-            )
-        if facts := state.get("company_facts"):
-            lines.append(f"XBRL fundamentals: {len(facts['metrics'])} metrics [SEC company facts]")
-        if passages := state.get("retrieved"):
-            cited = "\n".join(
-                f'{n}. "{_excerpt(p["text"])}" ({p["form"]} for {p["report_date"]}, '
-                f"{p['section_title']}) [{p['url']}]"
-                for n, p in enumerate(passages, 1)
-            )
-            lines.append(f"Retrieved passages:\n{cited}")
-    if errors:
-        lines.append("Issues:\n" + "\n".join(f"- {e}" for e in errors))
-    lines.append(f"_{DISCLAIMER}_")
-    return {
-        "final_report": "\n\n".join(lines),
-        "sources": sorted(set(state.get("sources", []))),
-        "status": status,
-    }

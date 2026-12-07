@@ -8,6 +8,7 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from app.api.schemas import ResearchRequest, ResearchResponse
 from app.config import get_settings
 from app.graph.graph import build_graph
+from app.llm.structured import OpenAIStructuredLLM, StructuredLLM
 from app.storage.cache import SourceCache
 from app.storage.db import open_db
 from app.tools.edgar import EdgarProvider
@@ -41,6 +42,15 @@ def make_retriever() -> Retriever:
     )
 
 
+def make_planner_llm() -> StructuredLLM:
+    return OpenAIStructuredLLM("cheap", max_tokens=4000, timeout_s=get_settings().llm_timeout_s)
+
+
+def make_analyst_llm() -> StructuredLLM:
+    # The first draft uses the cheap model; revisions get the flagship with the critic loop.
+    return OpenAIStructuredLLM("cheap", max_tokens=16000, timeout_s=get_settings().llm_timeout_s)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -51,6 +61,8 @@ async def lifespan(app: FastAPI):
             make_market_provider(),
             make_filings_provider(),
             make_retriever(),
+            make_planner_llm(),
+            make_analyst_llm(),
             saver,
             top_k=settings.retrieval_top_k,
         )
@@ -68,7 +80,7 @@ async def health():
 
 @app.post("/research", response_model=ResearchResponse)
 async def research(req: ResearchRequest, request: Request):
-    """S0 stub, synchronous. S3 turns this into 202 + run_id + polling."""
+    """Synchronous for now. S3 turns this into 202 + run_id + polling."""
     run_id = uuid.uuid4().hex
     cfg = {"configurable": {"thread_id": run_id}}
     out = await request.app.state.graph.ainvoke(

@@ -22,8 +22,9 @@ you were given.
   listed, describe the point without a number.
 - A number that appears only in a passage may be copied exactly as written there, with its unit
   as stated there, and you must cite that passage.
-- Changes carry their own sign, so write "revenue growth was {F3}" or "revenue changed {F3}",
-  not "revenue fell {F3}".
+- Changes carry their own sign, so the verb before one must not state a direction: write "gross
+  margin changed {F33}" or "revenue growth was {F3}", never "fell", "narrowed", "declined" or
+  "down" followed by a placeholder, which would print as "narrowed -0.9 percentage points".
 - Check the period of every figure before using it. Do not present a quarter as a year, or set
   figures from different periods side by side without saying so.
 

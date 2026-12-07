@@ -110,7 +110,7 @@ def redact(text: str) -> str:
         in_date = any(start <= match.start() < end for start, end in dates)
         return match[0] if bare_year or in_date else "[number]"
 
-    return _NUMBER.sub(blank, text)
+    return _NUMBER.sub(blank, text).replace("$[number]", "[number]")
 
 
 def _close(written: Number, value: float) -> bool:

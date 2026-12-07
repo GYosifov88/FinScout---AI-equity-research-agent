@@ -5,7 +5,7 @@ import pytest
 from app.evidence.models import Figure, format_value
 from app.llm.schemas import Claim, Thesis
 from app.verification.claims import check_thesis
-from app.verification.numbers import parse_numbers
+from app.verification.numbers import parse_numbers, redact
 
 
 def figure(figure_id, label, period, value, unit, currency=None, style=None) -> Figure:
@@ -145,3 +145,8 @@ def test_wrong_numbers_are_caught(text, evidence, expected):
 
 def test_a_range_is_not_a_negative_number():
     assert [n.minus for n in parse_numbers("between 10%-12%, or -3%")] == [False, False, True]
+
+
+def test_redaction_blanks_amounts_but_keeps_dates_and_years():
+    text = "Cash was $21.8B, up 12%, by September 26, 2026 (fiscal 2026)."
+    assert redact(text) == "Cash was [number], up [number], by September 26, 2026 (fiscal 2026)."

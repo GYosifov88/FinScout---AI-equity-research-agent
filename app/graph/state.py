@@ -18,3 +18,4 @@ class ResearchState(TypedDict, total=False):
     sources: list[str]
     status: Status
     errors: list[str]
+    usage: list[dict[str, Any]]  # tokens per model call

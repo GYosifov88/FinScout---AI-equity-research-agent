@@ -10,14 +10,17 @@ from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import FakeSec, edgar_provider
 from tests.edgar_fixtures import ANNUAL
 from tests.fakes import provider
+from tests.llm_fakes import planner_llm
 from tests.rag_fakes import WordHashEmbedder
 
 
 @pytest.fixture
 def build_graph(tmp_path):
-    def build(market, saver=None, sec=None, embedder=None):
+    def build(market, saver=None, sec=None, embedder=None, planner=None):
         retriever = ChromaRetriever(tmp_path / "chroma", embedder or WordHashEmbedder())
-        return build_full_graph(market, edgar_provider(tmp_path, sec), retriever, saver)
+        return build_full_graph(
+            market, edgar_provider(tmp_path, sec), retriever, planner or planner_llm(), saver
+        )
 
     return build
 
@@ -54,12 +57,13 @@ async def test_source_outage_degrades_the_report(build_graph):
 
 
 async def test_unsupported_security_fails_clearly(build_graph):
-    sec = FakeSec()
-    graph = build_graph(provider(info={"quoteType": "ETF"}), sec=sec)
+    sec, planner = FakeSec(), planner_llm()
+    graph = build_graph(provider(info={"quoteType": "ETF"}), sec=sec, planner=planner)
     out = await graph.ainvoke(request("SPY"))
     assert out["status"] == "failed"
     assert "only company shares" in out["final_report"]
     assert sec.requests == []  # a failed run skips the filings
+    assert planner.calls == []  # and costs nothing
     assert DISCLAIMER in out["final_report"]
 
 

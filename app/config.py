@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     model_fallback: str = "gpt-5.6-luna"
     model_flagship: str = "gpt-6.1-sol"
     max_revisions: int = 2
+    llm_timeout_s: float = 180.0  # per model call
     market_timeout_s: float = 30.0
     edgar_timeout_s: float = 180.0
     embedding_model: str = "BAAI/bge-small-en-v1.5"

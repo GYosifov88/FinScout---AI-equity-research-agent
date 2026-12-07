@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.api.main import make_filings_provider, make_retriever
 from app.api.schemas import ResearchRequest
 from app.config import get_settings
-from app.graph.nodes import DEFAULT_PLAN
+from app.graph.planner import DEFAULT_PLAN
 from app.tools.filings import FilingsError
 from app.tools.retrieval import Query, RetrievalError
 

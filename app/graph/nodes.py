@@ -17,27 +17,6 @@ from app.tools.retrieval import Query, RetrievalError, Retriever
 
 DISCLAIMER = "Educational, not financial advice."
 
-# Worded like filing text: the questions are also the retrieval queries.
-DEFAULT_PLAN = [
-    Query(text="What products and services does the company sell?", section="business"),
-    Query(
-        text="Results of operations: what drove changes in revenue, gross margin and "
-        "operating income?",
-        section="mdna",
-    ),
-    Query(text="What are the most significant risks to the business?", section="risk_factors"),
-]
-
-
-def planner(state: ResearchState) -> dict:
-    """S0 stub: S2 replaces this with an LLM-built research plan."""
-    return {
-        "plan": [q.model_dump() for q in DEFAULT_PLAN],
-        "revision_count": 0,
-        "errors": [],
-        "status": "running",
-    }
-
 
 def make_market_data_node(provider: MarketDataProvider):
     async def market_data(state: ResearchState) -> dict:

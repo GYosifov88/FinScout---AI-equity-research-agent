@@ -292,7 +292,7 @@ async def test_gaps_are_listed_as_open_issues_without_a_revision(build_graph):
     assert nodes_run(out) == ["planner", "analyst", "critic"]
     assert out["status"] == "completed_with_warnings"
     assert "not covered: Margins are not discussed." in out["final_report"]
-    assert "evidence not obtained: segment results" in out["final_report"]
+    assert "further evidence wanted: segment results" in out["final_report"]
     assert "disputed" not in out["final_report"]
 
 
@@ -348,6 +348,6 @@ async def test_sec_outage_during_a_requested_search_keeps_the_draft(build_graph,
 
     out = await build_graph(provider(), filings=filings, critic=FakeLLM(review)).ainvoke(request())
     assert out["status"] == "completed_with_warnings"
-    assert "evidence not obtained: liquidity" in out["final_report"]
+    assert "further evidence wanted: liquidity" in out["final_report"]
     assert "**Revenue was $478.8B. [F1]**" in out["final_report"]
     assert out["errors"].count("filings unavailable: 503") == 1  # both loops hit it

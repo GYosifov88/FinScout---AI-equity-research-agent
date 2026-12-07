@@ -73,7 +73,8 @@ def _open_points(critique: dict) -> list[str]:
     """What the review left open beyond single claims. Model text, so without its numbers."""
     points = [f"not covered: {redact(gap)}" for gap in critique.get("coverage_gaps", [])]
     points += [
-        f"evidence not obtained: {redact(r['question'])}" for r in critique.get("data_requests", [])
+        f"further evidence wanted: {redact(r['question'])}"
+        for r in critique.get("data_requests", [])
     ]
     if error := critique.get("error"):
         points.append(f"critic unavailable, support and coverage were not checked: {error}")

@@ -1,11 +1,17 @@
-"""Finalize node: renders the checked thesis as a cited Markdown report."""
+"""Finalize node: renders the reviewed thesis as a cited Markdown report.
+
+A draft can arrive here still failing (the revision limit, or a revision that did not happen).
+Claims the number check rejects are left out, and so are numeric claims the critic disputes.
+Disputed claims without a number stay, marked. Everything open is listed under Issues.
+"""
 
 from app.evidence.models import Figure
 from app.evidence.wording import fill
 from app.graph.analyst import passage_ids
 from app.graph.state import ResearchState
 from app.llm.schemas import THESIS_SECTIONS, Claim, Thesis
-from app.verification.claims import cited_ids, claims_of
+from app.verification.claims import cited_ids, claims_of, is_numeric
+from app.verification.numbers import redact
 
 DISCLAIMER = "Educational, not financial advice."
 
@@ -62,25 +68,60 @@ def _evidence_lines(
     return lines
 
 
+def _open_points(critique: dict) -> list[str]:
+    """What the review left open beyond single claims. Model text, so without its numbers."""
+    points = [f"not covered: {redact(gap)}" for gap in critique.get("coverage_gaps", [])]
+    points += [
+        f"evidence not obtained: {redact(r['question'])}" for r in critique.get("data_requests", [])
+    ]
+    if error := critique.get("error"):
+        points.append(f"critic unavailable, support and coverage were not checked: {error}")
+    return points
+
+
 def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str]]:
-    """The report body, and what had to be left out of it."""
+    """The report body, and the open issues."""
     thesis = Thesis.model_validate(state["draft"])
     figures = {f["id"]: Figure.model_validate(f) for f in state.get("figures", [])}
     rejected = {(i["section"], i["index"]): i["problems"] for i in state.get("draft_issues", [])}
+    critique = state.get("critique", {})
+    disputed: dict[str, list[dict]] = {}
+    for issue in critique.get("claim_issues", []):
+        disputed.setdefault(issue["claim"].strip(), []).append(issue)
+
     kept: dict[str, list[Claim]] = {section: [] for section in THESIS_SECTIONS}
-    removed = []
+    marked: set[int] = set()
+    issues = []
     for section, index, claim in claims_of(thesis):
+        reviews = disputed.pop(f"{section}.{index}", [])
+        verdicts = ", ".join(dict.fromkeys(r["problem"] for r in reviews))
         if problems := rejected.get((section, index)):
             kinds = "; ".join(p.split(":")[0] for p in problems)  # without the unverified values
-            removed.append(f"removed a {section} claim that failed the evidence check: {kinds}")
-        else:
-            kept[section].append(claim)
+            issues.append(f"removed a {section} claim that failed the evidence check: {kinds}")
+            continue
+        if reviews and is_numeric(claim):
+            issues.append(f"removed a {section} claim with a number the review found {verdicts}")
+            continue
+        kept[section].append(claim)
+        if reviews:
+            marked.add(id(claim))
+            fixes = " ".join(redact(r["fix"]) for r in reviews)
+            issues.append(
+                f'disputed {section} claim "{_excerpt(claim.text, 60)}" ({verdicts}): {fixes}'
+            )
+    # Comments the critic did not tie to a claim that exists.
+    issues += [f"review: {redact(r['fix'])}" for reviews in disputed.values() for r in reviews]
+    issues += _open_points(critique)
     if not any(kept.values()):
-        return [], removed
+        return [], issues
 
-    blocks = [f"**{_render(c, figures)}**" for c in kept["headline"]]
+    def render(claim: Claim) -> str:
+        note = " _(disputed, see Issues)_" if id(claim) in marked else ""
+        return _render(claim, figures) + note
+
+    blocks = [f"**{render(c)}**" for c in kept["headline"]]
     for section, heading in HEADINGS.items():
-        bullets = "\n".join(f"- {_render(c, figures)}" for c in kept[section])
+        bullets = "\n".join(f"- {render(c)}" for c in kept[section])
         blocks.append(f"## {heading}\n{bullets or '_No supported claims._'}")
 
     urls: list[str] = []
@@ -88,7 +129,7 @@ def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str]]:
     lines = _evidence_lines(cited, figures, passage_ids(state), urls)
     blocks.append("## Evidence\n" + "\n".join(lines))
     blocks.append("## Sources\n" + "\n".join(f"- S{n}: {u}" for n, u in enumerate(urls, 1)))
-    return blocks, removed
+    return blocks, issues
 
 
 def finalize(state: ResearchState) -> dict:
@@ -96,8 +137,8 @@ def finalize(state: ResearchState) -> dict:
     errors = state.get("errors", [])
     body: list[str] = []
     if state.get("status") != "failed" and state.get("draft"):
-        body, removed = _thesis_blocks(state)
-        errors = [*errors, *removed]
+        body, issues = _thesis_blocks(state)
+        errors = [*errors, *issues]
 
     if body:
         status = "completed_with_warnings" if errors else "completed"

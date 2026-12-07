@@ -101,6 +101,18 @@ def parse_numbers(text: str) -> list[Number]:
     return found
 
 
+def redact(text: str) -> str:
+    """`text` with its numbers blanked, keeping dates and years."""
+    dates = [m.span() for m in DATES.finditer(text)]
+
+    def blank(match: re.Match) -> str:
+        bare_year = _YEAR.fullmatch(match[0])
+        in_date = any(start <= match.start() < end for start, end in dates)
+        return match[0] if bare_year or in_date else "[number]"
+
+    return _NUMBER.sub(blank, text)
+
+
 def _close(written: Number, value: float) -> bool:
     return abs(written.value - value) <= written.tolerance + 1e-9 * max(1.0, value)
 

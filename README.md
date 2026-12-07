@@ -25,14 +25,15 @@ Check retrieval over the filing text (add your own questions after the ticker if
 
     uv run python scripts/retrieve_passages.py AAPL # run twice: the second embeds nothing
 
-Run the whole agent for one ticker (needs `OPENAI_API_KEY`; about $0.10–0.25, mostly the flagship critic and
-revisions):
+Run the whole agent for one ticker (needs `OPENAI_API_KEY`; about $0.03, or $0.09 with a revision, mostly the
+flagship critic):
 
     uv run python scripts/research.py AAPL
 
 Status: S2 built. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst -> critic ->
-finalize`. A failing review goes back to `analyst`, or to `fetch_filings` when evidence is missing, at most
-`MAX_REVISIONS` (2) times.
+finalize`. A claim that fails the number check, or is unsupported, overclaimed or advice, sends the draft back
+to `analyst` (through `fetch_filings` if the critic also wants more evidence), at most `MAX_REVISIONS` (2)
+times. Coverage gaps alone are listed in the report instead.
 
 ## How numbers stay honest
 

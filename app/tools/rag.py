@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import math
 import re
 import threading
 from pathlib import Path
@@ -150,19 +151,22 @@ class ChromaRetriever:
         self, ticker: str, accessions: list[str], queries: list[Query], k: int
     ) -> list[Passage]:
         vectors = self._embedder.embed_queries([q.text for q in queries])
-        scope = [{"ticker": ticker}, {"accession": {"$in": accessions}}]
         found: list[Passage] = []
         for query, vector in zip(queries, vectors, strict=True):
-            hits = []
-            if query.section:
-                # Filers without the usual headings keep that text under `full_document`.
-                wanted = {"section": {"$in": [query.section, "full_document"]}}
-                hits = self._nearest(query.text, vector, [*scope, wanted], k)
-            best: list[Passage] = []  # in order of similarity
-            for hit in hits or self._nearest(query.text, vector, scope, k):
-                _merge(best, hit, limit=k)
-            for passage in best:
-                _merge(found, passage)
+            groups = [[a] for a in accessions] if query.each_filing else [accessions]
+            share = math.ceil(k / len(groups))
+            for group in groups:
+                scope = [{"ticker": ticker}, {"accession": {"$in": group}}]
+                hits = []
+                if query.section:
+                    # Filers without the usual headings keep that text under `full_document`.
+                    wanted = {"section": {"$in": [query.section, "full_document"]}}
+                    hits = self._nearest(query.text, vector, [*scope, wanted], share)
+                best: list[Passage] = []  # in order of similarity
+                for hit in hits or self._nearest(query.text, vector, scope, share):
+                    _merge(best, hit, limit=share)
+                for passage in best:
+                    _merge(found, passage)
         return found
 
     def _nearest(

@@ -17,6 +17,7 @@ class Query(BaseModel):
 
     text: str
     section: SectionName | None = None  # None searches every section
+    each_filing: bool = False  # split `k` between the filings instead of ranking them together
 
 
 class Passage(BaseModel):

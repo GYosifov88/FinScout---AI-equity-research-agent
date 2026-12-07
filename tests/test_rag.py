@@ -183,3 +183,15 @@ async def test_target_section_absent_from_the_filings_searches_everything(tmp_pa
     await r.index("AAPL", document())
     found = await r.search("AAPL", ["a-10k"], ask("suppliers", section="business"), k=3)
     assert {p.text for p in found} == {SUPPLY, MARGIN}
+
+
+async def test_each_filing_gets_a_share_of_the_results(tmp_path):
+    r = retriever(tmp_path)
+    await r.index("AAPL", document(mdna="Gross margin increased on services revenue."))
+    await r.index("AAPL", document("a-10q", "10-Q", "2026-03-31", mdna="Costs rose this quarter."))
+    question = "gross margin services revenue"
+    [together] = await r.search("AAPL", ["a-10k", "a-10q"], ask(question, section="mdna"), k=1)
+    apart = Query(text=question, section="mdna", each_filing=True)
+    found = await r.search("AAPL", ["a-10k", "a-10q"], [apart], k=2)
+    assert together.accession == "a-10k"
+    assert [p.accession for p in found] == ["a-10k", "a-10q"]

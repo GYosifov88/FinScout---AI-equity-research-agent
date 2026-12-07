@@ -76,7 +76,12 @@ def make_retrieve_node(filings_provider: FilingsProvider, retriever: Retriever, 
             except (FilingsError, RetrievalError) as e:
                 problems.append(f"could not index the {filing['form']}: {e}")
         try:
-            queries = [Query.model_validate(q) for q in state["plan"]]
+            # Results are discussed per period: without a share of its own, a newer 10-Q
+            # loses to the longer 10-K and the latest quarter goes unexplained.
+            queries = [
+                Query.model_validate(q | {"each_filing": q["section"] == "mdna"})
+                for q in state["plan"]
+            ]
             passages = await retriever.search(ticker, indexed, queries, top_k)
         except RetrievalError as e:
             passages = []

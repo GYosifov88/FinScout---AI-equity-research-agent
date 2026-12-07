@@ -2,6 +2,11 @@
 
 The two results are only ever added together: whatever the number check rejects stays rejected,
 however the model rates the draft.
+
+Only a substantive problem costs a revision: a claim the number check rejects, or one the model
+finds unsupported, overclaimed or advice. Coverage gaps and requests for more evidence are
+listed in the report as open issues. When a revision happens anyway, it is given them too, and
+the requested evidence is searched for first.
 """
 
 from dataclasses import asdict
@@ -49,10 +54,8 @@ def build_critic_prompt(
 def _route(
     issues: list[ClaimIssue], review: Critique | None, revisions: int, max_revisions: int
 ) -> str:
-    found = bool(issues) or bool(
-        review and (review.claim_issues or review.coverage_gaps or review.data_requests)
-    )
-    if not found or revisions >= max_revisions:
+    substantive = bool(issues) or bool(review and review.claim_issues)
+    if not substantive or revisions >= max_revisions:
         return "finalize"
     return "fetch_filings" if review and review.data_requests else "analyst"
 
@@ -82,11 +85,7 @@ def make_critic_node(llm: StructuredLLM, max_revisions: int):
         if review:
             review.data_requests = review.data_requests[:MAX_DATA_REQUESTS]
         route = _route(issues, review, revisions, max_revisions)
-        passed = bool(
-            review
-            and not issues
-            and not (review.claim_issues or review.coverage_gaps or review.data_requests)
-        )
+        passed = bool(review and not issues and not review.claim_issues)
         listed = review.model_dump() if review else {}
         return {
             "draft_issues": [i.model_dump() for i in issues],

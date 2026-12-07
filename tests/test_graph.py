@@ -224,7 +224,8 @@ async def test_data_gap_searches_the_filings_for_the_request(build_graph):
         question="legal proceedings and litigation", section="risk_factors", reason="no detail"
     )
     sec, reviser = FakeSec(), analyst_llm()
-    critic = critic_llm(critique(data_requests=[wanted]), critique())
+    issue = ClaimReview(claim="business.0", problem="unsupported", fix="Say what P1 says.")
+    critic = critic_llm(critique(claim_issues=[issue], data_requests=[wanted]), critique())
     graph = build_graph(provider(), sec=sec, reviser=reviser, critic=critic, top_k=1)
     nodes, held = [], []
     async for mode, event in graph.astream(request(), stream_mode=["updates", "values"]):
@@ -279,6 +280,22 @@ async def test_cap_removes_unverified_numbers_and_lists_open_issues(build_graph)
     assert DISCLAIMER in report
 
 
+async def test_gaps_are_listed_as_open_issues_without_a_revision(build_graph):
+    wanted = DataRequest(question="segment results", section="mdna", reason="missing")
+    review = critique(coverage_gaps=["Margins are not discussed."], data_requests=[wanted])
+    reviser = analyst_llm()
+    out = await build_graph(provider(), reviser=reviser, critic=critic_llm(review)).ainvoke(
+        request()
+    )
+    assert out["revision_count"] == 0
+    assert reviser.calls == []
+    assert nodes_run(out) == ["planner", "analyst", "critic"]
+    assert out["status"] == "completed_with_warnings"
+    assert "not covered: Margins are not discussed." in out["final_report"]
+    assert "evidence not obtained: segment results" in out["final_report"]
+    assert "disputed" not in out["final_report"]
+
+
 async def test_revision_limit_is_configurable(build_graph):
     graph = build_graph(provider(), analyst=analyst_llm(bull=[INVENTED]), max_revisions=0)
     out = await graph.ainvoke(request())
@@ -326,7 +343,8 @@ async def test_sec_outage_during_a_requested_search_keeps_the_draft(build_graph,
 
     def review(_):
         filings.down = True
-        return critique(data_requests=[wanted])
+        issue = ClaimReview(claim="business.0", problem="overclaim", fix="Say less.")
+        return critique(claim_issues=[issue], data_requests=[wanted])
 
     out = await build_graph(provider(), filings=filings, critic=FakeLLM(review)).ainvoke(request())
     assert out["status"] == "completed_with_warnings"

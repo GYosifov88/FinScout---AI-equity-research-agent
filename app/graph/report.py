@@ -2,7 +2,8 @@
 
 A draft can arrive here still failing (the revision limit, or a revision that did not happen).
 Claims the number check rejects are left out, and so are numeric claims the critic disputes.
-Disputed claims without a number stay, marked. Everything open is listed under Issues.
+Disputed claims without a number stay, marked. Everything open is listed under Issues, including
+coverage gaps and unmet evidence requests, which a passing draft can carry too.
 """
 
 from app.evidence.models import Figure

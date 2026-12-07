@@ -58,24 +58,49 @@ async def test_model_cannot_overrule_the_number_check():
     assert "reads: Revenue was $478.8B." in prompt
 
 
+GAP = "The latest quarter is missing."
+
+
 @pytest.mark.parametrize(
     ("findings", "route"),
     [
         ({"claim_issues": [REVIEW]}, "analyst"),
-        ({"coverage_gaps": ["The latest quarter is missing."]}, "analyst"),
-        ({"data_requests": [REQUEST]}, "fetch_filings"),
+        ({"claim_issues": [REVIEW], "coverage_gaps": [GAP]}, "analyst"),
         ({"claim_issues": [REVIEW], "data_requests": [REQUEST]}, "fetch_filings"),
     ],
 )
-async def test_findings_decide_the_route_and_cost_a_revision(findings, route):
+async def test_substantive_findings_cost_a_revision(findings, route):
     out = await run(FakeLLM(critique(**findings)))
     assert out["critique"]["route"] == route
     assert out["revision_count"] == 1
     assert bool(out["data_requests"]) == (route == "fetch_filings")
 
 
+@pytest.mark.parametrize(
+    "findings",
+    [
+        {"coverage_gaps": [GAP]},
+        {"data_requests": [REQUEST]},
+        {"coverage_gaps": [GAP], "data_requests": [REQUEST]},
+    ],
+)
+async def test_gaps_and_requests_alone_pass_without_a_revision(findings):
+    out = await run(FakeLLM(critique(**findings)))
+    assert out["critique"]["verdict"] == "pass"
+    assert out["critique"]["route"] == "finalize"
+    assert out["revision_count"] == 0
+    assert out["data_requests"] == []
+    assert out["critique"]["coverage_gaps"] == findings.get("coverage_gaps", [])  # kept to list
+
+
+async def test_a_failed_number_check_with_a_request_searches_first():
+    out = await run(FakeLLM(critique(data_requests=[REQUEST])), bull=[FAKE])
+    assert out["critique"]["route"] == "fetch_filings"
+
+
 async def test_no_route_back_at_the_cap():
-    out = await run(FakeLLM(critique(data_requests=[REQUEST])), revisions=2)
+    review = critique(claim_issues=[REVIEW], data_requests=[REQUEST])
+    out = await run(FakeLLM(review), revisions=2)
     assert out["critique"]["verdict"] == "fail"
     assert out["critique"]["route"] == "finalize"
     assert out["revision_count"] == 2

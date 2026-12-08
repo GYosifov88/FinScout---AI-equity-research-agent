@@ -360,6 +360,30 @@ async def test_gaps_do_not_hide_missing_data(build_graph):
     assert "not covered: Margins are not discussed." in out["final_report"]
 
 
+async def test_placeholders_in_review_text_are_filled_under_issues(build_graph):
+    claim = Claim(text="Demand is unstoppable.", evidence=["P1"])
+    review = critique(
+        claim_issues=[
+            ClaimReview(claim="bull.0", problem="overclaim", fix="Do not say fell {F1}; see {P1}."),
+            ClaimReview(claim="bull.9", problem="unsupported", fix="{F999} is not 7%."),
+        ],
+        coverage_gaps=["What {F1} means is not discussed."],
+        data_requests=[DataRequest(question="drivers of {F1}", section="mdna", reason="missing")],
+    )
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[claim]),
+        critic=critic_llm(review),
+        max_revisions=0,
+    )
+    report = (await graph.ainvoke(request()))["final_report"]
+    assert "(overclaim): Do not say fell $478.8B; see P1." in report
+    assert "review: F999 is not [number]." in report  # typed numbers are still blanked
+    assert "not covered: What $478.8B means is not discussed." in report
+    assert "further evidence wanted: drivers of $478.8B" in report
+    assert "{" not in report
+
+
 async def test_revision_limit_is_configurable(build_graph):
     graph = build_graph(provider(), analyst=analyst_llm(bull=[INVENTED]), max_revisions=0)
     out = await graph.ainvoke(request())

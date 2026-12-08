@@ -9,8 +9,10 @@ Coverage gaps and unmet evidence requests are listed there too, but on their own
 data that could not be had, or a review or revision that did not happen.
 """
 
+import re
+
 from app.evidence.models import Figure
-from app.evidence.wording import fill
+from app.evidence.wording import PLACEHOLDER, fill
 from app.graph.analyst import passage_ids
 from app.graph.state import ResearchState
 from app.llm.schemas import THESIS_SECTIONS, Claim, Thesis
@@ -72,11 +74,27 @@ def _evidence_lines(
     return lines
 
 
-def _gaps(critique: dict) -> list[str]:
-    """What the report does not cover. Model text, so without its numbers."""
-    points = [f"not covered: {redact(gap)}" for gap in critique.get("coverage_gaps", [])]
+def _comment(text: str, figures: dict[str, Figure]) -> str:
+    """The reviewer's text without the numbers it typed, and with its placeholders filled.
+
+    Not `fill`, which may rewrite the words before a placeholder: here they can be the point
+    ("do not say grew {F3}").
+    """
+
+    def value(match: re.Match) -> str:
+        if not (figure := figures.get(match[1])):
+            return match[1]  # a passage, or no such figure: the bare ID
+        noun = figure.noun if match[0].rstrip("} ").endswith("noun") else None
+        return noun or figure.words or figure.display
+
+    return PLACEHOLDER.sub(value, redact(text))
+
+
+def _gaps(critique: dict, figures: dict[str, Figure]) -> list[str]:
+    """What the report does not cover."""
+    points = [f"not covered: {_comment(gap, figures)}" for gap in critique.get("coverage_gaps", [])]
     points += [
-        f"further evidence wanted: {redact(r['question'])}"
+        f"further evidence wanted: {_comment(r['question'], figures)}"
         for r in critique.get("data_requests", [])
     ]
     return points
@@ -108,15 +126,17 @@ def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str], list[str
         kept[section].append(claim)
         if reviews:
             marked.add(id(claim))
-            fixes = " ".join(redact(r["fix"]) for r in reviews)
+            fixes = " ".join(_comment(r["fix"], figures) for r in reviews)
             issues.append(
                 f'disputed {section} claim "{_excerpt(claim.text, 60)}" ({verdicts}): {fixes}'
             )
     # Comments the critic did not tie to a claim that exists.
-    issues += [f"review: {redact(r['fix'])}" for reviews in disputed.values() for r in reviews]
+    issues += [
+        f"review: {_comment(r['fix'], figures)}" for reviews in disputed.values() for r in reviews
+    ]
     if error := critique.get("error"):
         issues.append(f"critic unavailable, support and coverage were not checked: {error}")
-    gaps = _gaps(critique)
+    gaps = _gaps(critique, figures)
     if not any(kept.values()):
         return [], issues, gaps
 

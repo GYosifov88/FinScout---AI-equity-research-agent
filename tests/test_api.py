@@ -13,9 +13,13 @@ from tests.fakes import provider
 from tests.llm_fakes import analyst_llm, critic_llm, planner_llm
 from tests.rag_fakes import WordHashEmbedder
 
+KEY = "test-key"
+
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
+    monkeypatch.setenv("API_KEY", KEY)
+    get_settings.cache_clear()
     # No network in tests.
     monkeypatch.setattr(main, "make_market_provider", provider)
     monkeypatch.setattr(main, "make_filings_provider", lambda: edgar_provider(tmp_path))
@@ -25,7 +29,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "make_analyst_llm", analyst_llm)
     monkeypatch.setattr(main, "make_revision_llm", analyst_llm)
     monkeypatch.setattr(main, "make_critic_llm", critic_llm)
-    with TestClient(main.app) as c:
+    with TestClient(main.app, headers={"X-API-Key": KEY}) as c:
         yield c
 
 
@@ -73,6 +77,24 @@ def test_a_second_request_the_same_day_reuses_the_report(client):
         "status": "completed",
         "reused": True,
     }
+
+
+@pytest.mark.parametrize("key", ["", "wrong", f"{KEY}x", "ключ".encode()])
+def test_research_needs_the_api_key(client, key):
+    del client.headers["X-API-Key"]
+    headers = {"X-API-Key": key} if key else {}
+
+    assert client.post("/research", json={"ticker": "AAPL"}, headers=headers).status_code == 401
+    assert client.get("/research/0000", headers=headers).status_code == 401
+    assert client.get("/health").status_code == 200
+
+
+def test_the_service_does_not_start_without_an_api_key(monkeypatch):
+    monkeypatch.setenv("API_KEY", "")
+    get_settings.cache_clear()
+
+    with pytest.raises(RuntimeError, match="API_KEY"), TestClient(main.app):
+        pass
 
 
 def test_unknown_run_is_404(client):

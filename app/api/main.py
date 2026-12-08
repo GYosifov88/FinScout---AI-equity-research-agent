@@ -2,9 +2,10 @@ import logging
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from app.api.auth import require_api_key
 from app.api.jobs import JobRunner
 from app.api.schemas import ResearchAccepted, ResearchRequest, RunResponse
 from app.config import get_settings
@@ -67,6 +68,8 @@ def make_critic_llm() -> StructuredLLM:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    if not settings.api_key:
+        raise RuntimeError("API_KEY is not set; add a long random value to .env")
     db = await open_db(settings.db_path)
     try:
         store = RunStore(db)
@@ -97,6 +100,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="FinScout", lifespan=lifespan)
+# Everything here needs the key. /health stays open, so n8n can tell offline from refused.
+protected = APIRouter(dependencies=[Depends(require_api_key)])
 
 
 @app.get("/health")
@@ -104,7 +109,7 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/research", status_code=202, response_model=ResearchAccepted)
+@protected.post("/research", status_code=202, response_model=ResearchAccepted)
 async def research(req: ResearchRequest, request: Request, response: Response):
     """Queues a run and returns at once; poll the `Location` for the result.
 
@@ -119,9 +124,12 @@ async def research(req: ResearchRequest, request: Request, response: Response):
     return ResearchAccepted(run_id=run_id, ticker=req.ticker, status=status, reused=reused)
 
 
-@app.get("/research/{run_id}", response_model=RunResponse)
+@protected.get("/research/{run_id}", response_model=RunResponse)
 async def research_result(run_id: str, request: Request):
     run = await request.app.state.store.get(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="no such run")
     return run
+
+
+app.include_router(protected)

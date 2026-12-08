@@ -57,10 +57,11 @@ class RunStore:
         """The run that answers a request for `ticker`: (run_id, status, reused).
 
         A run still queued or running is joined. A finished report from the same day is
-        reused. A failed run is not, so asking again retries. `force` always creates a run.
+        reused. A failed run is not, so asking again retries. `force` skips the finished report
+        only: a run in progress is still joined, so one ticker is never billed twice at once.
         """
         async with self._claim:  # two requests at once must not both create a run
-            if not force and (found := await self._reusable(ticker, as_of_date)):
+            if found := await self._reusable(ticker, None if force else as_of_date):
                 return *found, True
             run_id = uuid.uuid4().hex
             await self._write(
@@ -69,13 +70,14 @@ class RunStore:
             )
             return run_id, "queued", False
 
-    async def _reusable(self, ticker: str, as_of_date: str) -> tuple[str, str] | None:
+    async def _reusable(self, ticker: str, report_date: str | None) -> tuple[str, str] | None:
+        """An unfinished run, or a report of `report_date`. No date matches no report."""
         async with self._conn.execute(
             "SELECT run_id, status FROM runs WHERE ticker = ? AND ("
             " status IN ('queued', 'running') OR"
             " (status IN ('completed', 'completed_with_warnings') AND as_of_date = ?))"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            (ticker, as_of_date),
+            (ticker, report_date),
         ) as cursor:
             row = await cursor.fetchone()
         return (row[0], row[1]) if row else None

@@ -98,7 +98,7 @@ def test_the_service_does_not_start_without_an_api_key(monkeypatch):
         pass
 
 
-def test_force_starts_a_fresh_run(client):
+def test_force_starts_a_fresh_run_after_a_finished_report(client):
     first = client.post("/research", json={"ticker": "AAPL"}).json()
     wait_for_result(client, first["run_id"])
 

@@ -32,8 +32,8 @@ A research run takes a while, so it is a job: submit it, then poll.
   (900 s) of running.
 - Asking for a ticker again returns the run already queued or running, or today's finished report
   (`reused: true`), at no extra cost. A failed run is not reused.
-- `"force": true` always queues a new run, even if one for that ticker is already queued or running. Each one
-  is billed, so do not set it on requests that are retried automatically.
+- `"force": true` skips today's finished report and queues a new run. A run already queued or running is still
+  joined (`reused: true`). A retry sent after the forced run has finished starts another, billed run.
 - If the service stops, runs still queued or running are marked `failed` at the next start.
 - It listens on 127.0.0.1 only and runs as a single process. If you start uvicorn yourself, keep both:
   `uv run uvicorn app.api.main:app --host 127.0.0.1 --workers 1`.

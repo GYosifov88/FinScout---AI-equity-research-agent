@@ -1,3 +1,5 @@
+import asyncio
+
 import aiosqlite
 import pytest
 
@@ -43,6 +45,36 @@ async def test_the_same_day_reuses_a_run(store, status):
 
     assert await store.claim("AAPL", "2026-12-08") == (run_id, status, True)
     assert (await store.claim("MSFT", "2026-12-08"))[2] is False
+
+
+async def test_force_skips_a_finished_report(store):
+    done, _, _ = await store.claim("AAPL", "2026-12-08")
+    await store.finish(done, "completed", "# report")
+
+    fresh, status, reused = await store.claim("AAPL", "2026-12-08", force=True)
+
+    assert fresh != done and (status, reused) == ("queued", False)
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+async def test_force_joins_a_run_in_progress(store, status):
+    run_id, _, _ = await store.claim("AAPL", "2026-12-08", force=True)
+    if status == "running":
+        await store.start(run_id, "2026-12-08")
+
+    assert await store.claim("AAPL", "2026-12-08", force=True) == (run_id, status, True)
+
+
+async def test_concurrent_forced_requests_create_one_run(store):
+    done, _, _ = await store.claim("AAPL", "2026-12-08")
+    await store.finish(done, "completed", "# report")
+
+    claims = await asyncio.gather(
+        *(store.claim("AAPL", "2026-12-08", force=True) for _ in range(5))
+    )
+
+    assert len({run_id for run_id, _, _ in claims} - {done}) == 1
+    assert sorted(reused for _, _, reused in claims) == [False, True, True, True, True]
 
 
 async def test_a_failed_run_is_retried(store):

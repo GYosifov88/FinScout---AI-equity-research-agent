@@ -113,8 +113,8 @@ async def health():
 async def research(req: ResearchRequest, request: Request, response: Response):
     """Queues a run and returns at once; poll the `Location` for the result.
 
-    Asking again for a ticker returns the run already queued or running, or today's report,
-    unless `force` is set.
+    Asking again for a ticker returns the run already queued or running, or today's report.
+    `force` skips the report, not a run in progress.
     """
     run_id, status, reused = await request.app.state.store.claim(
         req.ticker, date.today().isoformat(), req.force

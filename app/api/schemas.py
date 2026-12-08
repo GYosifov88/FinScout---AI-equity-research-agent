@@ -10,10 +10,11 @@ class ResearchRequest(BaseModel):
     @field_validator("ticker")
     @classmethod
     def valid_ticker(cls, v: str) -> str:
-        v = v.strip().upper()
-        if not re.fullmatch(r"[A-Z]{1,5}([.-][A-Z])?", v):
+        v = v.strip()
+        # ASCII first: upper() turns some other letters into A-Z ("ſ" becomes "S").
+        if not (v.isascii() and re.fullmatch(r"[A-Z]{1,5}([.-][A-Z])?", v.upper())):
             raise ValueError("invalid ticker")
-        return v
+        return v.upper().replace("-", ".")  # one spelling, so BRK-B and BRK.B share a run
 
 
 RunStatus = Literal["queued", "running", "completed", "completed_with_warnings", "failed"]

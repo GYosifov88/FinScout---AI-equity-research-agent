@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import main
+from app.api.schemas import ResearchRequest
 from app.config import get_settings
 from app.storage.db import INTERRUPTED, RunStore, open_db
 from app.tools.rag import ChromaRetriever
@@ -118,6 +119,11 @@ def test_runs_left_unfinished_are_failed_at_startup(request):
     assert (body["status"], body["errors"], body["report"]) == ("failed", [INTERRUPTED], None)
 
 
-@pytest.mark.parametrize("bad", ["", "TOOLONGTICKER", "AA PL", "../x"])
+@pytest.mark.parametrize("bad", ["", "TOOLONGTICKER", "AA PL", "../x", "AAPL;", "ſ", 7, None])
 def test_research_rejects_bad_ticker(client, bad):
     assert client.post("/research", json={"ticker": bad}).status_code == 422
+
+
+@pytest.mark.parametrize("typed", [" brk-b ", "BRK.B"])
+def test_a_ticker_has_one_spelling(typed):
+    assert ResearchRequest(ticker=typed).ticker == "BRK.B"

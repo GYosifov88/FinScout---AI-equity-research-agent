@@ -1,6 +1,8 @@
 import asyncio
+from typing import TypedDict
 
 import pytest
+from langgraph.graph import END, START, StateGraph
 
 from app.api.jobs import JobRunner
 from app.storage.db import RunStore, open_db
@@ -77,3 +79,27 @@ async def test_a_crashing_run_fails_without_leaking_details(store):
     assert (boom["status"], boom["errors"]) == ("failed", ["run failed: RuntimeError"])
     assert sock["errors"] == ["run failed: TimeoutError"]
     assert after["status"] == "completed"
+
+
+async def test_the_time_limit_cancels_the_node_inside_a_langgraph(store):
+    cancelled = asyncio.Event()
+
+    async def hang(state):
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    class State(TypedDict, total=False):
+        ticker: str
+
+    graph = StateGraph(State)
+    graph.add_node("hang", hang)
+    graph.add_edge(START, "hang")
+    graph.add_edge("hang", END)
+
+    (run,) = await _run(store, graph.compile(), ["AAPL"], timeout_s=0.2)
+
+    assert run["errors"] == ["run timed out after 0.2s"]
+    assert cancelled.is_set()

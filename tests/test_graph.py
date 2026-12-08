@@ -290,10 +290,56 @@ async def test_gaps_are_listed_as_open_issues_without_a_revision(build_graph):
     assert out["revision_count"] == 0
     assert reviser.calls == []
     assert nodes_run(out) == ["planner", "analyst", "critic"]
-    assert out["status"] == "completed_with_warnings"
+    assert out["status"] == "completed"
+    assert "## Issues" in out["final_report"]
     assert "not covered: Margins are not discussed." in out["final_report"]
     assert "further evidence wanted: segment results" in out["final_report"]
     assert "disputed" not in out["final_report"]
+    assert out["errors"] == [
+        "not covered: Margins are not discussed.",
+        "further evidence wanted: segment results",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("claim", "review", "listed"),
+    [
+        (  # a number the check rejects is removed
+            INVENTED,
+            None,
+            "removed a bull claim that failed the evidence check",
+        ),
+        (  # a number the review disputes is removed
+            CORRECTED,
+            "unsupported",
+            "removed a bull claim with a number the review found unsupported",
+        ),
+        (  # a disputed claim without a number stays, marked
+            Claim(text="Demand is unstoppable.", evidence=["P1"]),
+            "overclaim",
+            'disputed bull claim "Demand is unstoppable."',
+        ),
+    ],
+)
+async def test_a_substantive_problem_at_the_cap_is_a_warning(build_graph, claim, review, listed):
+    issues = [ClaimReview(claim="bull.0", problem=review, fix="Say less.")] if review else []
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[claim]),
+        critic=critic_llm(critique(claim_issues=issues)),
+        max_revisions=0,
+    )
+    out = await graph.ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert listed in out["final_report"]
+
+
+async def test_gaps_do_not_hide_missing_data(build_graph):
+    review = critique(coverage_gaps=["Margins are not discussed."])
+    graph = build_graph(provider(), sec=FakeSec({"sec.gov": 503}), critic=critic_llm(review))
+    out = await graph.ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert "not covered: Margins are not discussed." in out["final_report"]
 
 
 async def test_revision_limit_is_configurable(build_graph):

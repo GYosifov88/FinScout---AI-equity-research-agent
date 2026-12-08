@@ -125,11 +125,12 @@ Routing:
 - **Revisions** get the previous draft with every finding. They use the cheap model; `REVISION_ROLE` changes that. Only the critic is on the flagship.
 - **Data gap:** searched only when a revision is happening anyway. The request becomes a retrieval query. New passages are appended, so cited IDs do not move. Only the latest 10-K and 10-Q can be searched.
 - **At the cap:** claims the number check rejects and numeric claims the critic disputes are removed; other disputed claims stay, marked. Open issues are listed, with numbers in the model's comments blanked.
+- **Status** (`fix/report-polish`): coverage gaps and evidence requests alone leave a report `completed`, still listed under Issues. `completed_with_warnings` means a claim was removed or disputed, data could not be had, or the critic or a revision call failed.
 - **Failures:** if a revision call fails, the reviewed draft is published under the same rules. If the critic is unavailable, the number check still applies and the report says the rest was not checked.
 
 Limits of the number check: it does not tell what a number is about (revenue presented as profit is left to the critic), reads no amounts written in words, and misses two periods swapped inside one clause.
 
-Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning. Costs are worked out from the logged tokens at the prices above.
+Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning (the statuses predate the rule above). Costs are worked out from the logged tokens at the prices above.
 
 | Ticker | Revisions | Cost before | Revisions after | Cost after | Status after |
 |---|---|---|---|---|---|

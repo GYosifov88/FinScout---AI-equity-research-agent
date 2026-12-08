@@ -2,8 +2,11 @@
 
 A draft can arrive here still failing (the revision limit, or a revision that did not happen).
 Claims the number check rejects are left out, and so are numeric claims the critic disputes.
-Disputed claims without a number stay, marked. Everything open is listed under Issues, including
-coverage gaps and unmet evidence requests, which a passing draft can carry too.
+Disputed claims without a number stay, marked. Everything open is listed under Issues.
+
+Coverage gaps and unmet evidence requests are listed there too, but on their own leave the report
+`completed`. Anything else listed makes it `completed_with_warnings`: a claim removed or disputed,
+data that could not be had, or a review or revision that did not happen.
 """
 
 from app.evidence.models import Figure
@@ -69,20 +72,18 @@ def _evidence_lines(
     return lines
 
 
-def _open_points(critique: dict) -> list[str]:
-    """What the review left open beyond single claims. Model text, so without its numbers."""
+def _gaps(critique: dict) -> list[str]:
+    """What the report does not cover. Model text, so without its numbers."""
     points = [f"not covered: {redact(gap)}" for gap in critique.get("coverage_gaps", [])]
     points += [
         f"further evidence wanted: {redact(r['question'])}"
         for r in critique.get("data_requests", [])
     ]
-    if error := critique.get("error"):
-        points.append(f"critic unavailable, support and coverage were not checked: {error}")
     return points
 
 
-def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str]]:
-    """The report body, and the open issues."""
+def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str], list[str]]:
+    """The report body, the problems with it, and its coverage gaps."""
     thesis = Thesis.model_validate(state["draft"])
     figures = {f["id"]: Figure.model_validate(f) for f in state.get("figures", [])}
     rejected = {(i["section"], i["index"]): i["problems"] for i in state.get("draft_issues", [])}
@@ -113,9 +114,11 @@ def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str]]:
             )
     # Comments the critic did not tie to a claim that exists.
     issues += [f"review: {redact(r['fix'])}" for reviews in disputed.values() for r in reviews]
-    issues += _open_points(critique)
+    if error := critique.get("error"):
+        issues.append(f"critic unavailable, support and coverage were not checked: {error}")
+    gaps = _gaps(critique)
     if not any(kept.values()):
-        return [], issues
+        return [], issues, gaps
 
     def render(claim: Claim) -> str:
         note = " _(disputed, see Issues)_" if id(claim) in marked else ""
@@ -131,15 +134,15 @@ def _thesis_blocks(state: ResearchState) -> tuple[list[str], list[str]]:
     lines = _evidence_lines(cited, figures, passage_ids(state), urls)
     blocks.append("## Evidence\n" + "\n".join(lines))
     blocks.append("## Sources\n" + "\n".join(f"- S{n}: {u}" for n, u in enumerate(urls, 1)))
-    return blocks, issues
+    return blocks, issues, gaps
 
 
 def finalize(state: ResearchState) -> dict:
     ticker = state["ticker"]
     errors = state.get("errors", [])
-    body: list[str] = []
+    body, gaps = [], []
     if state.get("status") != "failed" and state.get("draft"):
-        body, issues = _thesis_blocks(state)
+        body, issues, gaps = _thesis_blocks(state)
         errors = [*errors, *issues]
 
     if body:
@@ -150,6 +153,7 @@ def finalize(state: ResearchState) -> dict:
     else:
         status = "failed"
         lines = [f"# {ticker}: research not completed"]
+    errors = [*errors, *gaps]  # listed like the rest, after the status is decided
     if errors:
         lines.append("## Issues\n" + "\n".join(f"- {e}" for e in errors))
     lines.append(f"_{DISCLAIMER}_")

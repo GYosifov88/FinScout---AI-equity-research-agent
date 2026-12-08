@@ -1,7 +1,12 @@
+import asyncio
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api import main
+from app.config import get_settings
+from app.storage.db import INTERRUPTED, RunStore, open_db
 from app.tools.rag import ChromaRetriever
 from tests.edgar_fakes import edgar_provider
 from tests.fakes import provider
@@ -28,16 +33,67 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_research_returns_a_cited_report(client):
+def wait_for_result(client, run_id: str) -> dict:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        body = client.get(f"/research/{run_id}").json()
+        if body["status"] not in ("queued", "running"):
+            return body
+        time.sleep(0.02)
+    raise AssertionError(f"run did not finish: {body}")
+
+
+def test_research_is_accepted_then_returns_a_cited_report(client):
     r = client.post("/research", json={"ticker": "aapl"})
-    assert r.status_code == 200
-    body = r.json()
+    assert r.status_code == 202
+    accepted = r.json()
+    assert (accepted["ticker"], accepted["status"], accepted["reused"]) == ("AAPL", "queued", False)
+    assert r.headers["location"] == f"/research/{accepted['run_id']}"
+
+    body = wait_for_result(client, accepted["run_id"])
     assert body["ticker"] == "AAPL"
     assert "not financial advice" in body["report"].lower()
     assert body["status"] == "completed"
     assert "https://finance.yahoo.com/quote/AAPL" in body["sources"]
     assert any("sec.gov/Archives" in source for source in body["sources"])
     assert body["errors"] == []
+    assert body["usage"] and body["finished_at"]
+
+
+def test_a_second_request_the_same_day_reuses_the_report(client):
+    first = client.post("/research", json={"ticker": "AAPL"}).json()
+    wait_for_result(client, first["run_id"])
+
+    again = client.post("/research", json={"ticker": "aapl"})
+
+    assert again.status_code == 202
+    assert again.json() == {
+        "run_id": first["run_id"],
+        "ticker": "AAPL",
+        "status": "completed",
+        "reused": True,
+    }
+
+
+def test_unknown_run_is_404(client):
+    assert client.get("/research/0000").status_code == 404
+
+
+def test_runs_left_unfinished_are_failed_at_startup(request):
+    async def seed() -> str:
+        conn = await open_db(get_settings().db_path)
+        store = RunStore(conn)
+        run_id, _, _ = await store.claim("AAPL", "2026-12-08")
+        await store.start(run_id, "2026-12-08")
+        await conn.close()
+        return run_id
+
+    run_id = asyncio.run(seed())
+    client = request.getfixturevalue("client")  # starts the app after the seeding
+
+    body = client.get(f"/research/{run_id}").json()
+
+    assert (body["status"], body["errors"], body["report"]) == ("failed", [INTERRUPTED], None)
 
 
 @pytest.mark.parametrize("bad", ["", "TOOLONGTICKER", "AA PL", "../x"])

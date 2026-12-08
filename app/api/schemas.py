@@ -1,4 +1,5 @@
 import re
+from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator
 
@@ -15,10 +16,27 @@ class ResearchRequest(BaseModel):
         return v
 
 
-class ResearchResponse(BaseModel):
+RunStatus = Literal["queued", "running", "completed", "completed_with_warnings", "failed"]
+
+
+class ResearchAccepted(BaseModel):
     run_id: str
     ticker: str
-    status: str
-    report: str
+    status: RunStatus
+    reused: bool  # an earlier request's run
+
+
+class RunResponse(BaseModel):
+    """`report` is null until the run finishes, and stays null if it never produced one."""
+
+    run_id: str
+    ticker: str
+    status: RunStatus
+    as_of_date: str | None
+    created_at: str  # UTC, as are the two below
+    started_at: str | None
+    finished_at: str | None
+    report: str | None
     sources: list[str]
     errors: list[str]
+    usage: list[dict[str, Any]]  # tokens per model call

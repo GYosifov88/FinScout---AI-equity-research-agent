@@ -161,7 +161,7 @@ Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning (
 - **Endpoints:** `POST /research` → 202 with `run_id`, `status`, `reused` and a `Location` header; `GET /research/{run_id}` → status, then report, sources, errors and token usage. The README has the details n8n needs.
 - **Auth:** `X-API-Key` on both. The service does not start without `API_KEY`. `/health` stays open.
 - **Jobs** (`app/api/jobs.py`): an in-memory queue with one worker, in one process. `RUN_TIMEOUT_S` (900) counts from the start of a run, not from its submission.
-- **Reuse:** a run in progress is joined, and a finished report from the same day (the PC's date) is returned again, including `completed_with_warnings`. Failed runs are retried. There is no way to force a fresh report.
+- **Reuse:** a run in progress is joined, and a finished report from the same day (the PC's date) is returned again, including `completed_with_warnings`. Failed runs are retried. `force: true` skips all reuse and queues a new run.
 - **Restart:** queued and running rows are marked `failed` before the worker starts.
 - **Binding:** `python -m app.api` has 127.0.0.1 fixed in code; `API_PORT` is the only setting.
 - **Tickers:** ASCII only; `BRK-B` becomes `BRK.B`.

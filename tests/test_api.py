@@ -98,6 +98,20 @@ def test_the_service_does_not_start_without_an_api_key(monkeypatch):
         pass
 
 
+def test_force_starts_a_fresh_run(client):
+    first = client.post("/research", json={"ticker": "AAPL"}).json()
+    wait_for_result(client, first["run_id"])
+
+    forced = client.post("/research", json={"ticker": "AAPL", "force": True}).json()
+
+    assert forced["run_id"] != first["run_id"]
+    assert (forced["status"], forced["reused"]) == ("queued", False)
+    assert wait_for_result(client, forced["run_id"])["status"] == "completed"
+    # Without force, the newest report is the one reused.
+    again = client.post("/research", json={"ticker": "AAPL", "force": False}).json()
+    assert (again["run_id"], again["reused"]) == (forced["run_id"], True)
+
+
 def test_unknown_run_is_404(client):
     assert client.get("/research/0000").status_code == 404
 

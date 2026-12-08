@@ -6,6 +6,7 @@ from pydantic import BaseModel, field_validator
 
 class ResearchRequest(BaseModel):
     ticker: str
+    force: bool = False  # a new run, whatever there is to reuse
 
     @field_validator("ticker")
     @classmethod

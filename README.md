@@ -23,7 +23,7 @@ A research run takes a while, so it is a job: submit it, then poll.
 | Request | Answer |
 |---|---|
 | `GET /health` | 200, no key needed |
-| `POST /research` `{"ticker":"AAPL"}` | 202 with `run_id`, `status` and `reused` |
+| `POST /research` `{"ticker":"AAPL"}`, optionally `"force":true` | 202 with `run_id`, `status` and `reused` |
 | `GET /research/{run_id}` | 200 with `status`, and `report`, `sources`, `errors`, `usage` when finished; 404 if unknown |
 
 - `status` is `queued` or `running` while you wait, then `completed`, `completed_with_warnings` or `failed`.
@@ -32,6 +32,8 @@ A research run takes a while, so it is a job: submit it, then poll.
   (900 s) of running.
 - Asking for a ticker again returns the run already queued or running, or today's finished report
   (`reused: true`), at no extra cost. A failed run is not reused.
+- `"force": true` always queues a new run, even if one for that ticker is already queued or running. Each one
+  is billed, so do not set it on requests that are retried automatically.
 - If the service stops, runs still queued or running are marked `failed` at the next start.
 - It listens on 127.0.0.1 only and runs as a single process. If you start uvicorn yourself, keep both:
   `uv run uvicorn app.api.main:app --host 127.0.0.1 --workers 1`.

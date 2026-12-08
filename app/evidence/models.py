@@ -29,10 +29,7 @@ class Figure(BaseModel):
         """A change as it reads in a sentence, direction taken from the sign."""
         if self.unit not in ("change", "points"):
             return None
-        size = f"{abs(self.value) * 100:.1f}"
-        flat = size == "0.0"
-        size += "%" if self.unit == "change" else " points"
-        style = self.style or ("move" if self.unit == "points" else "growth")
+        size, flat, style = self._change()
         if style == "position":
             return "level with" if flat else f"{size} {'above' if self.value > 0 else 'below'}"
         if flat:
@@ -40,6 +37,27 @@ class Figure(BaseModel):
         up, down = ("rose", "fell") if style == "move" else ("grew", "declined")
         yearly = " a year" if style == "annual" else ""
         return f"{up if self.value > 0 else down} {size}{yearly}"
+
+    @property
+    def noun(self) -> str | None:
+        """The same change as a noun phrase ("growth of 18.0%"); a position has none."""
+        if self.unit not in ("change", "points"):
+            return None
+        size, flat, style = self._change()
+        if style == "position":
+            return None
+        if flat:
+            return f"change of {size}"
+        up, down = ("rise", "fall") if style == "move" else ("growth", "decline")
+        yearly = " a year" if style == "annual" else ""
+        return f"{up if self.value > 0 else down} of {size}{yearly}"
+
+    def _change(self) -> tuple[str, bool, Style]:
+        """The unsigned size as written, whether it rounds to nothing, and how it reads."""
+        size = f"{abs(self.value) * 100:.1f}"
+        flat = size == "0.0"
+        size += "%" if self.unit == "change" else " points"
+        return size, flat, self.style or ("move" if self.unit == "points" else "growth")
 
 
 _SCALES = ((1e12, "T", 2), (1e9, "B", 1), (1e6, "M", 1))

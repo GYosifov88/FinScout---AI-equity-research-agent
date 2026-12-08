@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pandas as pd
@@ -167,6 +168,7 @@ async def test_analyst_sees_precomputed_figures_and_labelled_passages(build_grap
     [(system, user)] = analyst.calls
     assert "Never calculate" in system
     assert "| Revenue, change from a year earlier |" in user
+    assert ":noun}: growth of " in user
     assert '<passage id="P1" source="10-K for the period ended 2026-09-26' in user
     assert user.count("<passage id=") == len(out["retrieved"])
 
@@ -204,6 +206,22 @@ async def test_planted_fake_number_is_caught_and_revised(build_graph):
     [(_, prompt)] = reviser.calls
     assert f"bull.0 [F1]: {INVENTED.text}" in prompt
     assert "bull.0 (automatic check): numbers not found in the cited evidence: 999" in prompt
+
+
+async def test_noun_form_passes_the_check_and_reads_in_the_report(build_graph):
+    analyst = analyst_llm()
+    await build_graph(provider(), analyst=analyst).ainvoke(request())
+    [(_, user)] = analyst.calls
+    [fid] = re.findall(
+        r"^(F\d+) \| Revenue, change from a year earlier \| fiscal year ended", user, re.MULTILINE
+    )
+    claim = Claim(text=f"Cash held up alongside revenue {{{fid}:noun}}.", evidence=[fid])
+    out = await build_graph(provider(), analyst=analyst_llm(bull=[claim])).ainvoke(request())
+    assert out["status"] == "completed"
+    assert out["draft_issues"] == []
+    assert re.search(
+        rf"alongside revenue (growth|decline) of \d+\.\d%\. \[{fid}\]", out["final_report"]
+    )
 
 
 async def test_critic_feedback_reaches_the_revision(build_graph):
@@ -290,10 +308,80 @@ async def test_gaps_are_listed_as_open_issues_without_a_revision(build_graph):
     assert out["revision_count"] == 0
     assert reviser.calls == []
     assert nodes_run(out) == ["planner", "analyst", "critic"]
-    assert out["status"] == "completed_with_warnings"
+    assert out["status"] == "completed"
+    assert "## Issues" in out["final_report"]
     assert "not covered: Margins are not discussed." in out["final_report"]
     assert "further evidence wanted: segment results" in out["final_report"]
     assert "disputed" not in out["final_report"]
+    assert out["errors"] == [
+        "not covered: Margins are not discussed.",
+        "further evidence wanted: segment results",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("claim", "review", "listed"),
+    [
+        (  # a number the check rejects is removed
+            INVENTED,
+            None,
+            "removed a bull claim that failed the evidence check",
+        ),
+        (  # a number the review disputes is removed
+            CORRECTED,
+            "unsupported",
+            "removed a bull claim with a number the review found unsupported",
+        ),
+        (  # a disputed claim without a number stays, marked
+            Claim(text="Demand is unstoppable.", evidence=["P1"]),
+            "overclaim",
+            'disputed bull claim "Demand is unstoppable."',
+        ),
+    ],
+)
+async def test_a_substantive_problem_at_the_cap_is_a_warning(build_graph, claim, review, listed):
+    issues = [ClaimReview(claim="bull.0", problem=review, fix="Say less.")] if review else []
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[claim]),
+        critic=critic_llm(critique(claim_issues=issues)),
+        max_revisions=0,
+    )
+    out = await graph.ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert listed in out["final_report"]
+
+
+async def test_gaps_do_not_hide_missing_data(build_graph):
+    review = critique(coverage_gaps=["Margins are not discussed."])
+    graph = build_graph(provider(), sec=FakeSec({"sec.gov": 503}), critic=critic_llm(review))
+    out = await graph.ainvoke(request())
+    assert out["status"] == "completed_with_warnings"
+    assert "not covered: Margins are not discussed." in out["final_report"]
+
+
+async def test_placeholders_in_review_text_are_filled_under_issues(build_graph):
+    claim = Claim(text="Demand is unstoppable.", evidence=["P1"])
+    review = critique(
+        claim_issues=[
+            ClaimReview(claim="bull.0", problem="overclaim", fix="Do not say fell {F1}; see {P1}."),
+            ClaimReview(claim="bull.9", problem="unsupported", fix="{F999} is not 7%."),
+        ],
+        coverage_gaps=["What {F1} means is not discussed."],
+        data_requests=[DataRequest(question="drivers of {F1}", section="mdna", reason="missing")],
+    )
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[claim]),
+        critic=critic_llm(review),
+        max_revisions=0,
+    )
+    report = (await graph.ainvoke(request()))["final_report"]
+    assert "(overclaim): Do not say fell $478.8B; see P1." in report
+    assert "review: F999 is not [number]." in report  # typed numbers are still blanked
+    assert "not covered: What $478.8B means is not discussed." in report
+    assert "further evidence wanted: drivers of $478.8B" in report
+    assert "{" not in report
 
 
 async def test_revision_limit_is_configurable(build_graph):

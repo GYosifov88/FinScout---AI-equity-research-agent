@@ -1,6 +1,8 @@
 """Fills `{F3}` placeholders. For a change, Python writes the direction from the sign.
 
-The model should leave the verb to the placeholder, but may not: a verb that repeats the
+`{F3}` prints a change with its verb ("grew 18.0%") and `{F3:noun}` as a noun phrase ("growth of
+18.0%"), whichever the sentence needs. The model should leave the verb or noun to the
+placeholder, but may not: a verb that repeats the
 direction is absorbed, a noun phrase ("growth of") takes a bare number, and a word that
 contradicts the sign is reported so that the claim is rejected.
 """
@@ -9,7 +11,8 @@ import re
 
 from app.evidence.models import Figure
 
-PLACEHOLDER = re.compile(r"\{\s*([A-Za-z]+\d+)\s*\}")
+# The only group is the ID, so `findall` gives IDs.
+PLACEHOLDER = re.compile(r"\{\s*([A-Za-z]+\d+)\s*(?::\s*(?:noun|verb)\s*)?\}")
 
 _UP = "grew|rose|increased|climbed|gained|improved|expanded|widened|jumped|up|higher"
 _DOWN = "fell|declined|decreased|dropped|shrank|narrowed|contracted|slid|down|lower"
@@ -27,7 +30,11 @@ _BEFORE_NUMBER = re.compile(
     r"(?: (?:by|of|a|about|roughly|nearly|around|just|more than|less than))* [+$]?$",
     re.IGNORECASE,
 )
-_BARE_GROWTH = re.compile("growth $", re.IGNORECASE)
+_BARE_GROWTH = re.compile(r"(?P<noun>growth) $", re.IGNORECASE)
+# Before a noun form, any of these would be written twice.
+_BARE_NOUN = re.compile(
+    r"\b(?P<noun>growth|change|increase|rise|gain|decrease|decline|drop|fall) $", re.IGNORECASE
+)
 _YEARLY = re.compile(" (?:a year|per year|annually)(?![a-z])", re.IGNORECASE)
 # Wording that already says an amount is below zero.
 _NEGATIVE = re.compile("(?:loss|negative(?: [a-z -]+?)?)(?: of| was)? $", re.IGNORECASE)
@@ -60,6 +67,8 @@ def fill(text: str, figures: dict[str, Figure]) -> tuple[str, list[str]]:
         out += text[done : match.start()]
         done = match.end()
         word = None
+        # A verb already typed wins over the noun form: "grew {F3:noun}" is "grew 18.0%".
+        as_noun = match[0].rstrip("} ").endswith("noun") and not _VERB.search(out)
         if figure.style == "position":  # "58.5% below" the reference that follows
             written = figure.words
             if side := _SIDE.match(text, done):
@@ -73,8 +82,14 @@ def fill(text: str, figures: dict[str, Figure]) -> tuple[str, list[str]]:
             # "a decline of 3.0%", but "growth of -3.0%" keeps its sign.
             falling = _contradicts(word, 1)
             written = figure.display.lstrip("+-" if falling else "+")
-        elif _BARE_GROWTH.search(out):
-            written = f"of {figure.display.lstrip('+')}"
+        elif bare := (_BARE_NOUN if as_noun else _BARE_GROWTH).search(out):
+            word = bare["noun"]
+            falling = _contradicts(word, 1)
+            written = f"of {figure.display.lstrip('+-' if falling else '+')}"
+        elif as_noun:
+            written = figure.noun
+            if figure.style == "annual" and (repeat := _YEARLY.match(text, done)):
+                done = repeat.end()
         else:
             written = figure.words
             if verb := _VERB.search(out):

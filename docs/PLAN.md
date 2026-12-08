@@ -1,6 +1,6 @@
 # FinScout: implementation plan (S0–S4)
 
-_Approved 2026-12-02. Status updated 2026-12-07._
+_Approved 2026-12-02. Status updated 2026-12-08._
 
 FinScout turns a ticker into a cited equity thesis through a LangGraph self-critique loop, served by FastAPI and orchestrated by n8n. It is a learning project: no trades, no personal advice, no real-time data. The requirements are in [PROJECT_BRIEF.md](../PROJECT_BRIEF.md).
 
@@ -13,8 +13,8 @@ Work goes one feature branch at a time, with a stop for review at the end of eac
 | `chore/untrack-venv` | Done, in `main` |
 | S0: scaffold | Done, in `main` |
 | S1: data tools + RAG | Done, in `main` |
-| S2: reasoning loop | `feat/s2-analyst` done, in `main`; `feat/s2-critic-loop` built, awaiting review |
-| S3: serve + automate | Not started |
+| S2: reasoning loop | Done, in `main` |
+| S3: serve + automate | `feat/s3-api` built, awaiting review; `feat/s3-n8n` not started |
 | S4: stretch | Not started |
 
 All three configured models answered `scripts/check_openai.py` on 2026-12-07.
@@ -55,7 +55,7 @@ uv sync
 uv run ruff check .
 uv run pytest
 uv run python scripts/check_openai.py      # needs OPENAI_API_KEY in .env
-uv run uvicorn app.api.main:app --port 8000
+uv run python -m app.api                   # needs API_KEY in .env (since S3)
 ```
 
 ## S1: data tools + RAG
@@ -155,6 +155,19 @@ Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning (
 - **PC offline:** n8n calls `/health` first and sends "FinScout offline" instead of failing silently.
 
 **Done when:** both workflows deliver to Telegram, and the offline path is tested.
+
+### As built: `feat/s3-api`
+
+- **Endpoints:** `POST /research` → 202 with `run_id`, `status`, `reused` and a `Location` header; `GET /research/{run_id}` → status, then report, sources, errors and token usage. The README has the details n8n needs.
+- **Auth:** `X-API-Key` on both. The service does not start without `API_KEY`. `/health` stays open.
+- **Jobs** (`app/api/jobs.py`): an in-memory queue with one worker, in one process. `RUN_TIMEOUT_S` (900) counts from the start of a run, not from its submission.
+- **Reuse:** a run in progress is joined, and a finished report from the same day (the PC's date) is returned again, including `completed_with_warnings`. Failed runs are retried. `force: true` skips a finished report but still joins a run in progress.
+- **Restart:** queued and running rows are marked `failed` before the worker starts.
+- **Binding:** `python -m app.api` has 127.0.0.1 fixed in code; `API_PORT` is the only setting.
+- **Tickers:** ASCII only; `BRK-B` becomes `BRK.B`.
+- **Timeout limit:** model and EDGAR calls are cancelled, but work already in a thread (embedding, Yahoo) finishes in the background, and the next run may wait for the embedding to end.
+
+Checked against a running server (2026-12-08) with an unknown ticker, so no model was called: it listened on 127.0.0.1 only, refused a request without the key, accepted one with it and reported the failed run. A successful live run through the API has not been made.
 
 ## S4: stretch
 

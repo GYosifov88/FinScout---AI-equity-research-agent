@@ -1,16 +1,18 @@
-import uuid
+import logging
 from contextlib import asynccontextmanager
 from datetime import date
 
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.api.schemas import ResearchRequest, ResearchResponse
+from app.api.auth import require_api_key
+from app.api.jobs import JobRunner
+from app.api.schemas import ResearchAccepted, ResearchRequest, RunResponse
 from app.config import get_settings
 from app.graph.graph import build_graph
 from app.llm.structured import OpenAIStructuredLLM, StructuredLLM
 from app.storage.cache import SourceCache
-from app.storage.db import open_db
+from app.storage.db import RunStore, open_db
 from app.tools.edgar import EdgarProvider
 from app.tools.embeddings import SentenceTransformerEmbedder
 from app.tools.filings import FilingsProvider
@@ -18,6 +20,8 @@ from app.tools.market import MarketDataProvider
 from app.tools.rag import ChromaRetriever
 from app.tools.retrieval import Retriever
 from app.tools.yfinance_provider import YFinanceProvider
+
+log = logging.getLogger(__name__)
 
 
 def make_market_provider() -> MarketDataProvider:
@@ -64,26 +68,40 @@ def make_critic_llm() -> StructuredLLM:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
+    if not settings.api_key:
+        raise RuntimeError("API_KEY is not set; add a long random value to .env")
     db = await open_db(settings.db_path)
-    async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
-        app.state.db = db
-        app.state.graph = build_graph(
-            make_market_provider(),
-            make_filings_provider(),
-            make_retriever(),
-            make_planner_llm(),
-            make_analyst_llm(),
-            make_revision_llm(),
-            make_critic_llm(),
-            saver,
-            top_k=settings.retrieval_top_k,
-            max_revisions=settings.max_revisions,
-        )
-        yield
-    await db.close()
+    try:
+        store = RunStore(db)
+        if interrupted := await store.fail_unfinished():
+            log.warning("marked %d interrupted run(s) as failed", interrupted)
+        async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
+            graph = build_graph(
+                make_market_provider(),
+                make_filings_provider(),
+                make_retriever(),
+                make_planner_llm(),
+                make_analyst_llm(),
+                make_revision_llm(),
+                make_critic_llm(),
+                saver,
+                top_k=settings.retrieval_top_k,
+                max_revisions=settings.max_revisions,
+            )
+            runner = JobRunner(graph, store, settings.run_timeout_s)
+            runner.start()
+            app.state.store, app.state.runner = store, runner
+            try:
+                yield
+            finally:
+                await runner.stop()
+    finally:
+        await db.close()
 
 
 app = FastAPI(title="FinScout", lifespan=lifespan)
+# Everything here needs the key. /health stays open, so n8n can tell offline from refused.
+protected = APIRouter(dependencies=[Depends(require_api_key)])
 
 
 @app.get("/health")
@@ -91,25 +109,28 @@ async def health():
     return {"status": "ok"}
 
 
-@app.post("/research", response_model=ResearchResponse)
-async def research(req: ResearchRequest, request: Request):
-    """Synchronous for now. S3 turns this into 202 + run_id + polling."""
-    run_id = uuid.uuid4().hex
-    cfg = {"configurable": {"thread_id": run_id}}
-    out = await request.app.state.graph.ainvoke(
-        {"ticker": req.ticker, "as_of_date": date.today().isoformat()}, cfg
+@protected.post("/research", status_code=202, response_model=ResearchAccepted)
+async def research(req: ResearchRequest, request: Request, response: Response):
+    """Queues a run and returns at once; poll the `Location` for the result.
+
+    Asking again for a ticker returns the run already queued or running, or today's report.
+    `force` skips the report, not a run in progress.
+    """
+    run_id, status, reused = await request.app.state.store.claim(
+        req.ticker, date.today().isoformat(), req.force
     )
-    db = request.app.state.db
-    await db.execute(
-        "INSERT INTO runs (run_id, ticker, status, report) VALUES (?, ?, ?, ?)",
-        (run_id, req.ticker, out["status"], out["final_report"]),
-    )
-    await db.commit()
-    return ResearchResponse(
-        run_id=run_id,
-        ticker=req.ticker,
-        status=out["status"],
-        report=out["final_report"],
-        sources=out["sources"],
-        errors=out.get("errors", []),
-    )
+    if not reused:
+        request.app.state.runner.submit(run_id, req.ticker)
+    response.headers["Location"] = f"/research/{run_id}"
+    return ResearchAccepted(run_id=run_id, ticker=req.ticker, status=status, reused=reused)
+
+
+@protected.get("/research/{run_id}", response_model=RunResponse)
+async def research_result(run_id: str, request: Request):
+    run = await request.app.state.store.get(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="no such run")
+    return run
+
+
+app.include_router(protected)

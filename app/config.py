@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     retrieval_top_k: int = 4  # passages per research question
     rag_timeout_s: float = 600.0
+    run_timeout_s: float = 900.0  # a whole research run, once it has started
     api_key: str = ""
     data_dir: Path = Path("data")
 

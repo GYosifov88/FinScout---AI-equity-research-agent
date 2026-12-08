@@ -6,12 +6,35 @@ Educational project, **not financial advice**. See [PROJECT_BRIEF.md](PROJECT_BR
 ## Quick start (Windows / PowerShell)
 
     uv sync
-    Copy-Item .env.example .env        # then fill in OPENAI_API_KEY
+    Copy-Item .env.example .env        # then fill in OPENAI_API_KEY, EDGAR_USER_AGENT and API_KEY
     uv run pytest
     uv run python scripts/check_openai.py
-    uv run uvicorn app.api.main:app --port 8000
+    uv run python -m app.api           # http://127.0.0.1:8000
 
-Then: `GET http://localhost:8000/health`, `POST http://localhost:8000/research {"ticker":"AAPL"}`.
+## API
+
+A research run takes a while, so it is a job: submit it, then poll.
+
+    $headers = @{ "X-API-Key" = "<API_KEY from .env>" }
+    $run = Invoke-RestMethod -Method Post http://127.0.0.1:8000/research -Headers $headers `
+        -ContentType application/json -Body '{"ticker":"AAPL"}'
+    Invoke-RestMethod "http://127.0.0.1:8000/research/$($run.run_id)" -Headers $headers
+
+| Request | Answer |
+|---|---|
+| `GET /health` | 200, no key needed |
+| `POST /research` `{"ticker":"AAPL"}` | 202 with `run_id`, `status` and `reused` |
+| `GET /research/{run_id}` | 200 with `status`, and `report`, `sources`, `errors`, `usage` when finished; 404 if unknown |
+
+- `status` is `queued` or `running` while you wait, then `completed`, `completed_with_warnings` or `failed`.
+- A missing or wrong key is 401; a malformed ticker is 422.
+- One run executes at a time; the rest wait in the order they arrived. A run is failed after `RUN_TIMEOUT_S`
+  (900 s) of running.
+- Asking for a ticker again returns the run already queued or running, or today's finished report
+  (`reused: true`), at no extra cost. A failed run is not reused.
+- If the service stops, runs still queued or running are marked `failed` at the next start.
+- It listens on 127.0.0.1 only and runs as a single process. If you start uvicorn yourself, keep both:
+  `uv run uvicorn app.api.main:app --host 127.0.0.1 --workers 1`.
 
 Check live market data for one ticker:
 
@@ -30,7 +53,7 @@ flagship critic):
 
     uv run python scripts/research.py AAPL
 
-Status: S2 built. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst -> critic ->
+Status: S2 built, S3 API built. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst -> critic ->
 finalize`. A claim that fails the number check, or is unsupported, overclaimed or advice, sends the draft back
 to `analyst` (through `fetch_filings` if the critic also wants more evidence), at most `MAX_REVISIONS` (2)
 times. Coverage gaps alone are listed in the report instead.

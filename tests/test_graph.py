@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pandas as pd
@@ -167,6 +168,7 @@ async def test_analyst_sees_precomputed_figures_and_labelled_passages(build_grap
     [(system, user)] = analyst.calls
     assert "Never calculate" in system
     assert "| Revenue, change from a year earlier |" in user
+    assert ":noun}: growth of " in user
     assert '<passage id="P1" source="10-K for the period ended 2026-09-26' in user
     assert user.count("<passage id=") == len(out["retrieved"])
 
@@ -204,6 +206,22 @@ async def test_planted_fake_number_is_caught_and_revised(build_graph):
     [(_, prompt)] = reviser.calls
     assert f"bull.0 [F1]: {INVENTED.text}" in prompt
     assert "bull.0 (automatic check): numbers not found in the cited evidence: 999" in prompt
+
+
+async def test_noun_form_passes_the_check_and_reads_in_the_report(build_graph):
+    analyst = analyst_llm()
+    await build_graph(provider(), analyst=analyst).ainvoke(request())
+    [(_, user)] = analyst.calls
+    [fid] = re.findall(
+        r"^(F\d+) \| Revenue, change from a year earlier \| fiscal year ended", user, re.MULTILINE
+    )
+    claim = Claim(text=f"Cash held up alongside revenue {{{fid}:noun}}.", evidence=[fid])
+    out = await build_graph(provider(), analyst=analyst_llm(bull=[claim])).ainvoke(request())
+    assert out["status"] == "completed"
+    assert out["draft_issues"] == []
+    assert re.search(
+        rf"alongside revenue (growth|decline) of \d+\.\d%\. \[{fid}\]", out["final_report"]
+    )
 
 
 async def test_critic_feedback_reaches_the_revision(build_graph):

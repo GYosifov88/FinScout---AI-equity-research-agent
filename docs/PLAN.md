@@ -125,6 +125,7 @@ Routing:
 - **Revisions** get the previous draft with every finding. They use the cheap model; `REVISION_ROLE` changes that. Only the critic is on the flagship.
 - **Data gap:** searched only when a revision is happening anyway. The request becomes a retrieval query. New passages are appended, so cited IDs do not move. Only the latest 10-K and 10-Q can be searched.
 - **At the cap:** claims the number check rejects and numeric claims the critic disputes are removed; other disputed claims stay, marked. Open issues are listed, with numbers in the model's comments blanked.
+- **Change wording** (`fix/report-polish`): `{F3}` prints a change as a verb ("grew 18.0%") and `{F3:noun}` as a noun phrase ("growth of 18.0%"); the analyst picks. Nothing detects a verb form used where a noun was needed.
 - **Status** (`fix/report-polish`): coverage gaps and evidence requests alone leave a report `completed`, still listed under Issues. `completed_with_warnings` means a claim was removed or disputed, data could not be had, or the critic or a revision call failed.
 - **Failures:** if a revision call fails, the reviewed draft is published under the same rules. If the critic is unavailable, the number check still applies and the report says the rest was not checked.
 

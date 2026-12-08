@@ -26,6 +26,12 @@ def _passage_block(passage_id: str, passage: dict) -> str:
     )
 
 
+def _prints_as(figure: Figure) -> str:
+    if figure.noun:
+        return f"{figure.words} (as {{{figure.id}:noun}}: {figure.noun})"
+    return figure.words or figure.display
+
+
 def build_prompt(state: ResearchState, figures: list[Figure], passages: dict[str, dict]) -> str:
     market = state.get("market_data", {})
     company = " | ".join(
@@ -41,9 +47,7 @@ def build_prompt(state: ResearchState, figures: list[Figure], passages: dict[str
         + "\n".join(f"- {q['text']}" for q in state.get("plan", []))
     )
     if figures:
-        rows = "\n".join(
-            f"{f.id} | {f.label} | {f.period} | {f.words or f.display}" for f in figures
-        )
+        rows = "\n".join(f"{f.id} | {f.label} | {f.period} | {_prints_as(f)}" for f in figures)
         parts.append(f"## Figures (ID | what | period | prints as)\n{rows}")
     else:
         parts.append("## Figures\nNone are available.")

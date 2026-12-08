@@ -42,6 +42,7 @@ def problems(text: str, *evidence: str) -> str:
     ("text", "evidence"),
     [
         ("The price moved {F1} over 3 months.", ["F1"]),
+        ("It rallied with a price {F1:noun} over 3 months.", []),  # still a citation
         ("The price moved {F1}.", []),  # the placeholder is itself a citation
         ("Services net sales rose 14% to $109,158 million.", ["P1"]),
         ("The price moved +15.1% over 3 months.", ["F1"]),  # copied, not computed
@@ -62,6 +63,9 @@ def test_supported_claims_pass(text, evidence):
         ("Demand is strong.", [], "no evidence"),
         ("Demand is strong.", ["P9"], "unknown evidence: P9"),
         ("It moved {F7}.", ["F1"], "unknown evidence: F7"),
+        ("With a move {F7:noun}.", ["F1"], "unknown evidence: F7"),
+        ("With a price {F1:noun}%.", ["F1"], "a unit was typed around a placeholder"),
+        ("With a price {F1:plural}.", ["F1"], "malformed"),
         ("It says {P1}.", ["P1"], "placeholders must name figures"),
         ("It moved {F1.", ["F1"], "malformed"),
         ("Services rose by 12%.", ["P1"], "12"),

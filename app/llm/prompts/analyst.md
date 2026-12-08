@@ -17,7 +17,7 @@ you were given.
 ## Numbers
 
 - To mention a figure, write its ID in braces, such as `{F3}`. It is replaced by exactly what
-  the "prints as" column shows, including the currency sign, `%`, `x` or the direction word.
+  the "prints as" column shows (a change also has a noun form, below), including the currency sign, `%`, `x` or the direction word.
   Add none of those yourself.
 - Braces put a value into the sentence; they are not citation marks. Never write a passage ID
   in the text, and never add IDs after the full stop: citations go only in the evidence list.
@@ -30,15 +30,28 @@ you were given.
 
 ## Writing about changes
 
-A change prints with its verb, such as "grew 15.1%", "declined 3.0%" or "rose 1.9 points". So the
-placeholder is the verb of the sentence: put the subject right before it.
+A change has two forms, and Python writes the direction in both. Pick the one the sentence needs.
+
+**Verb form, `{F3}`:** prints "grew 15.1%", "declined 3.0%" or "rose 1.9 points". The placeholder
+is then the verb of the sentence: put the subject right before it.
 
 - Write `Revenue {F3} and gross margin {F33} in fiscal 2026.`
   It prints as "Revenue grew 15.1% and gross margin rose 1.9 points in fiscal 2026."
 - Write `Net income {F12}, while free cash flow {F30}.`
 - Not `revenue changed {F3}` or `revenue grew {F3}`.
-- Where the sentence needs a noun, write "of" before the placeholder and it prints as a bare
-  number: `alongside revenue growth of {F3}` prints as "alongside revenue growth of 15.1%".
+
+**Noun form, `{F3:noun}`:** prints "growth of 15.1%", "decline of 3.0%" or "rise of 1.9 points".
+Use it when the change is not the verb: after "alongside", "with", "despite", "driven by",
+"reflecting" and the like, or when the sentence or clause already has its verb.
+
+- Write `Margins held up alongside revenue {F3:noun}.`
+  It prints as "Margins held up alongside revenue growth of 15.1%."
+- Not `alongside revenue {F3}`, which prints as "alongside revenue grew 15.1%".
+- Do not type "growth", "decline", "rise" or "of" yourself: the noun form includes them. Add "a"
+  where English needs it: `despite a net income {F12:noun}`.
+
+**Positions** have one form:
+
 - A position against the 52-week high or low prints as "3.5% below" or "40.2% above". Write
   `The shares closed {F71} their 52-week high.`
 

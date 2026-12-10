@@ -20,6 +20,7 @@ class ResearchState(TypedDict, total=False):
     data_requests: list[dict[str, Any]]  # what the critic wants fetched, until retrieve has run
     searches: list[dict[str, Any]]  # requests already searched, with what they added
     final_report: str
+    summary: dict[str, Any] | None  # headline, confidence, top risk, latest filing URL
     sources: list[str]
     status: Status
     errors: list[str]

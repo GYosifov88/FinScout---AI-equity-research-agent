@@ -74,6 +74,7 @@ class JobRunner:
             out.get("sources"),
             out.get("errors"),
             out.get("usage"),
+            out.get("summary"),
         )
 
     async def _fail(self, run_id: str, reason: str) -> None:

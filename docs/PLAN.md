@@ -160,6 +160,7 @@ Live runs on AAPL, INTC and JPM (2026-12-07), before and after the cost tuning (
 
 - **Endpoints:** `POST /research` → 202 with `run_id`, `status`, `reused` and a `Location` header; `GET /research/{run_id}` → status, then report, sources, errors and token usage. The README has the details n8n needs.
 - **Auth:** `X-API-Key` on both. The service does not start without `API_KEY`. `/health` stays open.
+- **No auto-docs** (`fix/disable-public-docs`): `/docs`, `/redoc` and `/openapi.json` are disabled, so the tunnel does not publish the API's description.
 - **Jobs** (`app/api/jobs.py`): an in-memory queue with one worker, in one process. `RUN_TIMEOUT_S` (900) counts from the start of a run, not from its submission.
 - **Reuse:** a run in progress is joined, and a finished report from the same day (the PC's date) is returned again, including `completed_with_warnings`. Failed runs are retried. `force: true` skips a finished report but still joins a run in progress.
 - **Restart:** queued and running rows are marked `failed` before the worker starts.

@@ -31,11 +31,11 @@ flowchart LR
   tg[Telegram] <--> n8n[n8n<br/>schedule and delivery]
   n8n --> sheet[(Google Sheets<br/>run log)]
   n8n <-->|HTTPS tunnel<br/>X-API-Key| api[FastAPI<br/>job queue]
-  api <--> graph[LangGraph agent]
-  graph --> yf[(Yahoo Finance)]
-  graph --> edgar[(SEC EDGAR)]
-  graph <--> chroma[(Chroma<br/>local embeddings)]
-  graph <--> openai[(OpenAI)]
+  api <--> agent[LangGraph agent]
+  agent --> yf[(Yahoo Finance)]
+  agent --> edgar[(SEC EDGAR)]
+  agent <--> chroma[(Chroma<br/>local embeddings)]
+  agent <--> openai[(OpenAI)]
   api <--> db[(SQLite)]
 ```
 

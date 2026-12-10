@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.api.auth import ApiGate, require_api_key
+from app.api.auth import MIN_KEY_LENGTH, ApiGate, require_api_key
 from app.api.jobs import JobRunner
 from app.api.schemas import ResearchAccepted, ResearchRequest, RunResponse
 from app.config import get_settings
@@ -68,8 +68,11 @@ def make_critic_llm() -> StructuredLLM:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    if not settings.api_key:
-        raise RuntimeError("API_KEY is not set; add a long random value to .env")
+    if len(settings.api_key) < MIN_KEY_LENGTH:
+        raise RuntimeError(
+            f"API_KEY is unset or shorter than {MIN_KEY_LENGTH} characters; generate one with"
+            ' python -c "import secrets; print(secrets.token_urlsafe(32))" and put it in .env'
+        )
     db = await open_db(settings.db_path)
     try:
         store = RunStore(db, settings.max_runs_per_day)

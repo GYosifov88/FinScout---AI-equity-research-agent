@@ -15,7 +15,7 @@ from tests.fakes import provider
 from tests.llm_fakes import analyst_llm, critic_llm, planner_llm
 from tests.rag_fakes import WordHashEmbedder
 
-KEY = "test-key"
+KEY = "test-key-0123456789abcdefghijklmnop"  # the shortest allowed is 32
 
 
 @pytest.fixture
@@ -169,12 +169,14 @@ async def test_the_gate_answers_without_reading_the_body(monkeypatch, headers, s
     assert sent[0]["status"] == status
 
 
-def test_the_service_does_not_start_without_an_api_key(monkeypatch):
-    monkeypatch.setenv("API_KEY", "")
+@pytest.mark.parametrize("key", ["", "short-key", "x" * 31])
+def test_the_service_does_not_start_without_a_long_api_key(monkeypatch, key):
+    monkeypatch.setenv("API_KEY", key)
     get_settings.cache_clear()
 
-    with pytest.raises(RuntimeError, match="API_KEY"), TestClient(main.app):
-        pass
+    with pytest.raises(RuntimeError, match="API_KEY is unset or shorter than 32"):
+        with TestClient(main.app):
+            pass
 
 
 def test_force_starts_a_fresh_run_after_a_finished_report(client):

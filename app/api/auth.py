@@ -16,6 +16,7 @@ from app.config import get_settings
 
 OPEN_PATHS = frozenset({"/health"})  # so n8n can tell offline from refused
 MAX_BODY_BYTES = 1024  # a request is a ticker and a flag
+MIN_KEY_LENGTH = 32  # secrets.token_urlsafe(32) gives 43
 
 _header = APIKeyHeader(name="X-API-Key", auto_error=False)
 _REFUSED = "missing or wrong X-API-Key"

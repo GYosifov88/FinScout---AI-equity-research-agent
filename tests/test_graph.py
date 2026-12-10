@@ -425,6 +425,39 @@ async def test_the_summary_prefers_an_undisputed_risk_and_marks_a_disputed_one(b
     assert await top_risk([first]) == "Supply could be disrupted. (disputed)"
 
 
+async def test_the_thesis_has_every_section_without_evidence_ids(build_graph):
+    thesis = (await build_graph(provider()).ainvoke(request()))["thesis"]
+
+    assert thesis["headline"] == "Revenue was $478.8B."
+    assert {s["title"]: s["claims"] for s in thesis["sections"]} == {
+        "What the company does": ["The filing describes the business."],
+        "Recent trend": ["Revenue was $478.8B."],
+        "Bull case": [],
+        "Bear case": [],
+        "Key risks": ["The filing describes the business."],
+        "Valuation in context": [],
+    }
+
+
+async def test_the_thesis_drops_removed_claims_and_marks_disputed_ones(build_graph):
+    disputed = Claim(text="Supply could be disrupted.", evidence=["P1"])
+    review = critique(
+        claim_issues=[ClaimReview(claim="risks.0", problem="overclaim", fix="Soften it.")]
+    )
+    graph = build_graph(
+        provider(),
+        analyst=analyst_llm(bull=[INVENTED], risks=[disputed]),
+        critic=critic_llm(review),
+        max_revisions=0,
+    )
+
+    thesis = (await graph.ainvoke(request()))["thesis"]
+
+    claims = {s["title"]: s["claims"] for s in thesis["sections"]}
+    assert claims["Bull case"] == []
+    assert claims["Key risks"] == ["Supply could be disrupted. (disputed)"]
+
+
 async def test_revision_limit_is_configurable(build_graph):
     graph = build_graph(provider(), analyst=analyst_llm(bull=[INVENTED]), max_revisions=0)
     out = await graph.ainvoke(request())

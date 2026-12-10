@@ -21,6 +21,7 @@ class ResearchState(TypedDict, total=False):
     searches: list[dict[str, Any]]  # requests already searched, with what they added
     final_report: str
     summary: dict[str, Any] | None  # headline, confidence, top risk, latest filing URL
+    thesis: dict[str, Any] | None  # every section of the reviewed thesis, without evidence
     sources: list[str]
     status: Status
     errors: list[str]

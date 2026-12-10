@@ -27,6 +27,7 @@ async def test_a_run_goes_from_queued_to_its_result(store):
         ["a gap"],
         [{"node": "x"}],
         {"headline": "Up."},
+        {"sections": []},
     )
 
     run = await store.get(run_id)
@@ -36,7 +37,7 @@ async def test_a_run_goes_from_queued_to_its_result(store):
         ["a gap"],
         [{"node": "x"}],
     )
-    assert run["summary"] == {"headline": "Up."}
+    assert (run["summary"], run["thesis"]) == ({"headline": "Up."}, {"sections": []})
     assert run["started_at"] and run["finished_at"]
 
 

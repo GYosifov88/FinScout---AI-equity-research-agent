@@ -65,6 +65,8 @@ def test_research_is_accepted_then_returns_a_cited_report(client):
     assert body["usage"] and body["finished_at"]
     assert body["summary"]["headline"] == "Revenue was $478.8B."
     assert "sec.gov/Archives" in body["summary"]["filing_url"]
+    assert body["thesis"]["headline"] == "Revenue was $478.8B."
+    assert len(body["thesis"]["sections"]) == 6
 
 
 def test_a_second_request_the_same_day_reuses_the_report(client):
@@ -133,7 +135,7 @@ def test_runs_left_unfinished_are_failed_at_startup(request):
     body = client.get(f"/research/{run_id}").json()
 
     assert (body["status"], body["errors"], body["report"]) == ("failed", [INTERRUPTED], None)
-    assert body["summary"] is None
+    assert (body["summary"], body["thesis"]) == (None, None)
 
 
 @pytest.mark.parametrize("bad", ["", "TOOLONGTICKER", "AA PL", "../x", "AAPL;", "ſ", 7, None])

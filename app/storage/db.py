@@ -26,6 +26,7 @@ ADDED_COLUMNS = {
     "sources": "TEXT",  # JSON list
     "errors": "TEXT",  # JSON list
     "usage": "TEXT",  # JSON list, tokens per model call
+    "summary": "TEXT",  # JSON object, or NULL when there is no report
 }
 JSON_COLUMNS = ("sources", "errors", "usage")
 
@@ -90,6 +91,7 @@ class RunStore:
             run = dict(zip((c[0] for c in cursor.description), row, strict=True))
         for name in JSON_COLUMNS:
             run[name] = json.loads(run[name] or "[]")
+        run["summary"] = json.loads(run["summary"]) if run["summary"] else None
         return run
 
     async def start(self, run_id: str, as_of_date: str) -> None:
@@ -108,16 +110,18 @@ class RunStore:
         sources: list[str] | None = None,
         errors: list[str] | None = None,
         usage: list[dict[str, Any]] | None = None,
+        summary: dict[str, Any] | None = None,
     ) -> None:
         await self._write(
             "UPDATE runs SET status = ?, report = ?, sources = ?, errors = ?, usage = ?,"
-            " finished_at = CURRENT_TIMESTAMP WHERE run_id = ?",
+            " summary = ?, finished_at = CURRENT_TIMESTAMP WHERE run_id = ?",
             (
                 status,
                 report,
                 json.dumps(sources or []),
                 json.dumps(errors or []),
                 json.dumps(usage or []),
+                json.dumps(summary) if summary else None,
                 run_id,
             ),
         )

@@ -1,0 +1,611 @@
+{
+  "name": "FinScout B - on demand from Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-message",
+      "name": "Telegram message",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "FinScout Telegram bot"
+        }
+      },
+      "webhookId": "finscout-telegram"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "baseUrl",
+              "name": "baseUrl",
+              "value": "https://REPLACE_WITH_TUNNEL_HOSTNAME",
+              "type": "string"
+            },
+            {
+              "id": "chatId",
+              "name": "chatId",
+              "value": "REPLACE_WITH_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "pollSeconds",
+              "name": "pollSeconds",
+              "value": 15,
+              "type": "number"
+            },
+            {
+              "id": "maxAttempts",
+              "name": "maxAttempts",
+              "value": 80,
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads tickers from the watchlist setting and from a Telegram message.\n//\n// build.js copies this file into the workflows' Code nodes, up to the exports line.\n\n// The same shape the API accepts.\nconst TICKER = /^[A-Z]{1,5}([.-][A-Z])?$/;\n\nfunction normalise(text) {\n  const raw = String(text).trim();\n  // ASCII first: toUpperCase() turns some other letters into A-Z.\n  if (!/^[A-Za-z.-]+$/.test(raw)) return null;\n  const ticker = raw.toUpperCase();\n  return TICKER.test(ticker) ? ticker.replace('-', '.') : null;\n}\n\n// \"AAPL, MSFT KO\" -> tickers without repeats, and whatever was not one.\nfunction parseWatchlist(text) {\n  const tickers = [];\n  const invalid = [];\n  for (const word of String(text || '').split(/[\\s,;]+/).filter(Boolean)) {\n    const ticker = normalise(word);\n    if (!ticker) invalid.push(word);\n    else if (!tickers.includes(ticker)) tickers.push(ticker);\n  }\n  return { tickers, invalid };\n}\n\n// \"AAPL\", \"$AAPL\", \"/research AAPL\" -> \"AAPL\"; anything else -> null.\nfunction parseRequest(text) {\n  const rest = String(text || '')\n    .trim()\n    .replace(/^\\/research(@\\w+)?\\s+/i, '')\n    .replace(/^\\$/, '');\n  return normalise(rest);\n}\n\nconst { message } = $input.first().json;\nif (!message || String(message.chat.id) !== String($('Config').first().json.chatId)) return [];\nreturn [{ json: { ticker: parseRequest(message.text) } }];"
+      },
+      "id": "read-request",
+      "name": "Read request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ !!$json.ticker }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "is-a-ticker-",
+      "name": "Is a ticker?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.chatId }}",
+        "text": "Send one ticker, for example AAPL or /research AAPL.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "send-usage",
+      "name": "Send usage",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        480
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "FinScout Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.baseUrl }}/health",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "health-check",
+      "name": "Health check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ $json.statusCode === 200 && !!$json.body && $json.body.status === 'ok' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "online-",
+      "name": "Online?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.chatId }}",
+        "text": "FinScout offline: the research service did not answer. Check that the PC is awake, the service is running and the tunnel is up.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "send-offline-notice",
+      "name": "Send offline notice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        480
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "FinScout Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ticker: $('Read request').first().json.ticker } }];"
+      },
+      "id": "tickers",
+      "name": "Tickers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.baseUrl }}/research",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ticker: $json.ticker }) }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "submit",
+      "name": "Submit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "FinScout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Follows research runs until each has a result, with a cap on the number of status checks.\n//\n// n8n has no loop construct that can hold this, so the workflow does the waiting (a Wait node)\n// and the request (an HTTP node), and these functions decide what each answer means.\n//\n// `response` is what the HTTP Request node returns with \"full response\" and \"never error\" on:\n// { statusCode, body }, or { error } when nothing answered at all.\n//\n// build.js copies this file into the workflows' Code nodes, up to the exports line.\n\nconst DEFAULT_MAX_ATTEMPTS = 60;\nconst FINISHED = ['completed', 'completed_with_warnings', 'failed'];\n\nfunction describeFailure(response) {\n  const code = response && response.statusCode;\n  if (code === 401) return 'the service refused the API key (401)';\n  if (code === 404) return 'the service does not know this run (404)';\n  if (code === 422) return 'the service rejected the ticker (422)';\n  if (code) return `the service answered ${code}`;\n  return 'the service did not answer';\n}\n\n// A run as the loop carries it, made from the answer to POST /research.\nfunction newRun(ticker, response) {\n  const body = (response && response.body) || {};\n  const accepted = Boolean(response && response.statusCode === 202 && body.run_id);\n  return {\n    ticker,\n    run_id: accepted ? body.run_id : null,\n    status: accepted ? body.status : 'failed',\n    done: !accepted,\n    attempts: 0,\n    summary: null,\n    as_of_date: null,\n    error: accepted ? null : `not submitted: ${describeFailure(response)}`,\n  };\n}\n\n// One status check: the answer to GET /research/{run_id} applied to the run.\nfunction pollStep(run, response, maxAttempts) {\n  if (run.done) return run;\n  // A missing or silly cap must not mean \"no cap\".\n  const cap = Number(maxAttempts) >= 1 ? Math.floor(Number(maxAttempts)) : DEFAULT_MAX_ATTEMPTS;\n  const attempts = run.attempts + 1;\n  const code = response && response.statusCode;\n  const body = (response && response.body) || {};\n\n  if (code === 200 && FINISHED.includes(body.status)) {\n    const errors = body.errors || [];\n    return {\n      ...run,\n      attempts,\n      done: true,\n      status: body.status,\n      summary: body.summary || null,\n      as_of_date: body.as_of_date || null,\n      error: body.status === 'failed' ? errors[0] || 'the run failed' : null,\n    };\n  }\n  // These will not get better by asking again.\n  if ([401, 404, 422].includes(code)) {\n    return { ...run, attempts, done: true, status: 'failed', error: describeFailure(response) };\n  }\n  const waiting = code === 200;\n  if (attempts >= cap) {\n    const last = waiting ? `still ${body.status}` : describeFailure(response);\n    return {\n      ...run,\n      attempts,\n      done: true,\n      status: 'timed_out',\n      error: `no result after ${cap} checks (${last})`,\n    };\n  }\n  // Queued, running, or a passing fault (tunnel hiccup, 502).\n  return { ...run, attempts, status: waiting ? body.status : run.status };\n}\n\nconst tickers = $('Tickers').all();\nreturn $input.all().map((item, i) => ({ json: newRun(tickers[i].json.ticker, item.json) }));"
+      },
+      "id": "start-runs",
+      "name": "Start runs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Config').first().json.pollSeconds }}",
+        "unit": "seconds"
+      },
+      "id": "wait",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        300
+      ],
+      "webhookId": "finscout-poll-wait"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Config').first().json.baseUrl }}/research/{{ $json.run_id || 'none' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "get-status",
+      "name": "Get status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        300
+      ],
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "FinScout API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Follows research runs until each has a result, with a cap on the number of status checks.\n//\n// n8n has no loop construct that can hold this, so the workflow does the waiting (a Wait node)\n// and the request (an HTTP node), and these functions decide what each answer means.\n//\n// `response` is what the HTTP Request node returns with \"full response\" and \"never error\" on:\n// { statusCode, body }, or { error } when nothing answered at all.\n//\n// build.js copies this file into the workflows' Code nodes, up to the exports line.\n\nconst DEFAULT_MAX_ATTEMPTS = 60;\nconst FINISHED = ['completed', 'completed_with_warnings', 'failed'];\n\nfunction describeFailure(response) {\n  const code = response && response.statusCode;\n  if (code === 401) return 'the service refused the API key (401)';\n  if (code === 404) return 'the service does not know this run (404)';\n  if (code === 422) return 'the service rejected the ticker (422)';\n  if (code) return `the service answered ${code}`;\n  return 'the service did not answer';\n}\n\n// A run as the loop carries it, made from the answer to POST /research.\nfunction newRun(ticker, response) {\n  const body = (response && response.body) || {};\n  const accepted = Boolean(response && response.statusCode === 202 && body.run_id);\n  return {\n    ticker,\n    run_id: accepted ? body.run_id : null,\n    status: accepted ? body.status : 'failed',\n    done: !accepted,\n    attempts: 0,\n    summary: null,\n    as_of_date: null,\n    error: accepted ? null : `not submitted: ${describeFailure(response)}`,\n  };\n}\n\n// One status check: the answer to GET /research/{run_id} applied to the run.\nfunction pollStep(run, response, maxAttempts) {\n  if (run.done) return run;\n  // A missing or silly cap must not mean \"no cap\".\n  const cap = Number(maxAttempts) >= 1 ? Math.floor(Number(maxAttempts)) : DEFAULT_MAX_ATTEMPTS;\n  const attempts = run.attempts + 1;\n  const code = response && response.statusCode;\n  const body = (response && response.body) || {};\n\n  if (code === 200 && FINISHED.includes(body.status)) {\n    const errors = body.errors || [];\n    return {\n      ...run,\n      attempts,\n      done: true,\n      status: body.status,\n      summary: body.summary || null,\n      as_of_date: body.as_of_date || null,\n      error: body.status === 'failed' ? errors[0] || 'the run failed' : null,\n    };\n  }\n  // These will not get better by asking again.\n  if ([401, 404, 422].includes(code)) {\n    return { ...run, attempts, done: true, status: 'failed', error: describeFailure(response) };\n  }\n  const waiting = code === 200;\n  if (attempts >= cap) {\n    const last = waiting ? `still ${body.status}` : describeFailure(response);\n    return {\n      ...run,\n      attempts,\n      done: true,\n      status: 'timed_out',\n      error: `no result after ${cap} checks (${last})`,\n    };\n  }\n  // Queued, running, or a passing fault (tunnel hiccup, 502).\n  return { ...run, attempts, status: waiting ? body.status : run.status };\n}\n\nconst runs = $('Wait').all(0, $runIndex);\nconst cap = $('Config').first().json.maxAttempts;\nreturn $input.all().map((item, i) => ({ json: pollStep(runs[i].json, item.json, cap) }));"
+      },
+      "id": "poll-step",
+      "name": "Poll step",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "condition",
+              "leftValue": "={{ $input.all().every((item) => item.json.done) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "all-done-",
+      "name": "All done?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Turns finished runs (see poll.js) into Telegram messages and Google Sheet rows.\n//\n// Messages are Telegram HTML, so everything that came from the service is escaped.\n//\n// build.js copies this file into the workflows' Code nodes, up to the exports line.\n\nconst TELEGRAM_LIMIT = 4096;\nconst MAX_FIELD = 600; // characters of a headline, risk or error, so one ticker fits easily\nconst DISCLAIMER = 'Educational, not financial advice.';\n\nconst STATUS_LABELS = {\n  completed: 'completed',\n  completed_with_warnings: 'completed with warnings',\n  failed: 'failed',\n  timed_out: 'no result yet',\n};\n\nfunction escapeHtml(text) {\n  return String(text)\n    .replace(/&/g, '&amp;')\n    .replace(/</g, '&lt;')\n    .replace(/>/g, '&gt;')\n    .replace(/\"/g, '&quot;');\n}\n\n// Cut before escaping, so no entity is ever split.\nfunction shorten(text, limit = MAX_FIELD) {\n  const flat = String(text).split(/\\s+/).join(' ').trim();\n  return flat.length <= limit ? flat : `${flat.slice(0, limit - 3)}...`;\n}\n\nfunction hasReport(run) {\n  return run.status === 'completed' || run.status === 'completed_with_warnings';\n}\n\nfunction formatConfidence(value) {\n  return typeof value === 'number' ? `${Math.round(value * 100)}%` : 'n/a';\n}\n\nfunction formatRun(run) {\n  const status = STATUS_LABELS[run.status] || run.status;\n  const title = `<b>${escapeHtml(run.ticker)}</b> · ${escapeHtml(status)}`;\n  if (!hasReport(run)) {\n    const lines = [title, escapeHtml(shorten(run.error || 'no report'))];\n    if (run.status === 'timed_out') lines.push('Ask for it again later; the run may still finish.');\n    return lines.join('\\n');\n  }\n  const summary = run.summary || {};\n  const lines = [\n    `${title} · confidence ${formatConfidence(summary.confidence)}`,\n    escapeHtml(shorten(summary.headline || 'No headline passed the checks.')),\n    `Top risk: ${escapeHtml(shorten(summary.top_risk || 'none passed the checks'))}`,\n  ];\n  if (/^https:\\/\\//.test(summary.filing_url || '')) {\n    lines.push(`<a href=\"${escapeHtml(summary.filing_url)}\">Latest filing</a>`);\n  }\n  return lines.join('\\n');\n}\n\n// One or more messages, split between tickers to stay within Telegram's limit.\nfunction formatDigest(runs, title) {\n  const blocks = [\n    `<b>${escapeHtml(title)}</b>`,\n    ...runs.map(formatRun),\n    `<i>${DISCLAIMER}</i>`,\n  ];\n  const messages = [];\n  for (const block of blocks) {\n    const last = messages.length - 1;\n    if (last >= 0 && messages[last].length + 2 + block.length <= TELEGRAM_LIMIT) {\n      messages[last] += `\\n\\n${block}`;\n    } else {\n      messages.push(block);\n    }\n  }\n  return messages;\n}\n\n// One row per ticker. The keys are the sheet's column headers.\nfunction sheetRows(runs, date) {\n  return runs.map((run) => {\n    const summary = run.summary || {};\n    return {\n      date,\n      ticker: run.ticker,\n      status: run.status,\n      confidence: typeof summary.confidence === 'number' ? summary.confidence : '',\n      headline: summary.headline || '',\n      top_risk: summary.top_risk || '',\n      link: summary.filing_url || '',\n      run_id: run.run_id || '',\n      error: run.error || '',\n    };\n  });\n}\n\nconst runs = $input.all().map((item) => item.json);\nreturn formatDigest(runs, 'FinScout').map((text) => ({ json: { text } }));"
+      },
+      "id": "format-reply",
+      "name": "Format reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "send-reply",
+      "name": "Send reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "FinScout Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Telegram message": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read request": {
+      "main": [
+        [
+          {
+            "node": "Is a ticker?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is a ticker?": {
+      "main": [
+        [
+          {
+            "node": "Health check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health check": {
+      "main": [
+        [
+          {
+            "node": "Online?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Online?": {
+      "main": [
+        [
+          {
+            "node": "Tickers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send offline notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tickers": {
+      "main": [
+        [
+          {
+            "node": "Submit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit": {
+      "main": [
+        [
+          {
+            "node": "Start runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start runs": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Get status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get status": {
+      "main": [
+        [
+          {
+            "node": "Poll step",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Poll step": {
+      "main": [
+        [
+          {
+            "node": "All done?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All done?": {
+      "main": [
+        [
+          {
+            "node": "Format reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format reply": {
+      "main": [
+        [
+          {
+            "node": "Send reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Sofia"
+  },
+  "pinData": {}
+}

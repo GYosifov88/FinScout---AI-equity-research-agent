@@ -1,0 +1,199 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { DEFAULT_MAX_ATTEMPTS, newRun, pollStep } = require('../lib/poll');
+const { TELEGRAM_LIMIT, DISCLAIMER, formatRun, formatDigest, sheetRows } = require('../lib/digest');
+const { parseWatchlist, parseRequest } = require('../lib/tickers');
+
+const ACCEPTED = { statusCode: 202, body: { run_id: 'abc', status: 'queued' } };
+const RUNNING = { statusCode: 200, body: { status: 'running' } };
+const SUMMARY = {
+  headline: 'Revenue grew 18.0%.',
+  confidence: 0.8,
+  top_risk: 'Competition is strong.',
+  filing_url: 'https://www.sec.gov/Archives/x.htm',
+};
+const FINISHED = {
+  statusCode: 200,
+  body: { status: 'completed', summary: SUMMARY, as_of_date: '2026-12-10', errors: [] },
+};
+
+function poll(responses, maxAttempts) {
+  let run = newRun('AAPL', ACCEPTED);
+  for (const response of responses) run = pollStep(run, response, maxAttempts);
+  return run;
+}
+
+test('an accepted request starts a run to poll', () => {
+  const run = newRun('AAPL', ACCEPTED);
+  assert.deepEqual([run.run_id, run.status, run.done, run.attempts], ['abc', 'queued', false, 0]);
+});
+
+test('a refused or unanswered request is a failed run, not polled', () => {
+  const cases = [
+    [{ statusCode: 401, body: { detail: 'x' } }, /API key/],
+    [{ statusCode: 422, body: {} }, /ticker/],
+    [{ statusCode: 502, body: '<html>' }, /502/],
+    [{ error: { message: 'ECONNREFUSED' } }, /did not answer/],
+  ];
+  for (const [response, reason] of cases) {
+    const run = newRun('AAPL', response);
+    assert.deepEqual([run.status, run.done, run.run_id], ['failed', true, null]);
+    assert.match(run.error, reason);
+  }
+});
+
+test('polling goes on while the run is queued or running, then keeps the result', () => {
+  const waiting = poll([RUNNING, RUNNING], 5);
+  assert.deepEqual([waiting.done, waiting.status, waiting.attempts], [false, 'running', 2]);
+
+  const done = poll([RUNNING, RUNNING, FINISHED], 5);
+  assert.deepEqual([done.done, done.status, done.attempts], [true, 'completed', 3]);
+  assert.deepEqual(done.summary, SUMMARY);
+  assert.equal(done.error, null);
+});
+
+test('polling stops at the cap', () => {
+  assert.equal(poll([RUNNING, RUNNING], 3).done, false);
+
+  const run = poll([RUNNING, RUNNING, RUNNING], 3);
+  assert.deepEqual([run.done, run.status, run.attempts], [true, 'timed_out', 3]);
+  assert.match(run.error, /3 checks \(still running\)/);
+});
+
+test('a result on the last allowed check still counts', () => {
+  assert.equal(poll([RUNNING, RUNNING, FINISHED], 3).status, 'completed');
+});
+
+test('a missing or nonsensical cap falls back to the default', () => {
+  for (const cap of [undefined, null, '', 0, -1, 'many', NaN]) {
+    const run = poll(Array(DEFAULT_MAX_ATTEMPTS).fill(RUNNING), cap);
+    assert.deepEqual([run.done, run.attempts], [true, DEFAULT_MAX_ATTEMPTS], `cap ${cap}`);
+  }
+});
+
+test('passing faults are retried, and still count towards the cap', () => {
+  const faults = [{ statusCode: 502, body: '' }, { error: {} }];
+  assert.equal(poll([...faults, FINISHED], 5).status, 'completed');
+
+  const run = poll(faults, 2);
+  assert.equal(run.status, 'timed_out');
+  assert.match(run.error, /did not answer/);
+});
+
+test('a refused key or unknown run stops at once', () => {
+  for (const statusCode of [401, 404]) {
+    const run = poll([{ statusCode, body: {} }], 5);
+    assert.deepEqual([run.done, run.status, run.attempts], [true, 'failed', 1]);
+  }
+});
+
+test('a failed run carries its first error', () => {
+  const run = poll(
+    [{ statusCode: 200, body: { status: 'failed', errors: ['no such ticker', 'more'] } }],
+    5,
+  );
+  assert.deepEqual([run.status, run.error], ['failed', 'no such ticker']);
+});
+
+test('a finished run is not changed by later answers', () => {
+  const done = poll([FINISHED], 5);
+  assert.deepEqual(pollStep(done, { error: {} }, 5), done);
+});
+
+test('a ticker block has headline, status, confidence, top risk and link', () => {
+  assert.equal(
+    formatRun(poll([FINISHED], 5)),
+    '<b>AAPL</b> · completed · confidence 80%\n' +
+      'Revenue grew 18.0%.\n' +
+      'Top risk: Competition is strong.\n' +
+      '<a href="https://www.sec.gov/Archives/x.htm">Latest filing</a>',
+  );
+});
+
+test('missing summary fields are said to be missing', () => {
+  const text = formatRun({ ticker: 'KO', status: 'completed_with_warnings', summary: null });
+  assert.match(text, /completed with warnings · confidence n\/a/);
+  assert.match(text, /No headline passed the checks/);
+  assert.match(text, /Top risk: none passed the checks/);
+  assert.doesNotMatch(text, /<a /);
+});
+
+test('a run without a report says why', () => {
+  const failed = formatRun({ ticker: 'XX', status: 'failed', error: 'no such ticker' });
+  assert.equal(failed, '<b>XX</b> · failed\nno such ticker');
+
+  const late = formatRun(poll([RUNNING], 1));
+  assert.match(late, /no result yet\nno result after 1 checks/);
+  assert.match(late, /Ask for it again later/);
+});
+
+test('text from the service is escaped, and only https links are used', () => {
+  const text = formatRun({
+    ticker: 'AAPL',
+    status: 'completed',
+    summary: { headline: 'R&D <b>up</b>', top_risk: 'a > b', filing_url: 'javascript:alert(1)' },
+  });
+  assert.match(text, /R&amp;D &lt;b&gt;up&lt;\/b&gt;/);
+  assert.match(text, /a &gt; b/);
+  assert.doesNotMatch(text, /javascript/);
+});
+
+test('a digest has a title, every ticker and the disclaimer', () => {
+  const runs = [poll([FINISHED], 5), { ticker: 'KO', status: 'failed', error: 'x' }];
+  const messages = formatDigest(runs, 'FinScout digest, 2026-12-10');
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /^<b>FinScout digest, 2026-12-10<\/b>/);
+  assert.match(messages[0], /<b>AAPL<\/b>[\s\S]*<b>KO<\/b>/);
+  assert.ok(messages[0].endsWith(`<i>${DISCLAIMER}</i>`));
+});
+
+test('a long digest is split between tickers, within the Telegram limit', () => {
+  const long = { ...SUMMARY, headline: 'x'.repeat(2000), top_risk: '&'.repeat(2000) };
+  const runs = Array.from({ length: 12 }, (_, i) => ({
+    ticker: `T${i}`,
+    status: 'completed',
+    summary: long,
+  }));
+  const messages = formatDigest(runs, 'FinScout');
+  assert.ok(messages.length > 1);
+  for (const message of messages) assert.ok(message.length <= TELEGRAM_LIMIT);
+  const all = messages.join('\n\n');
+  for (const run of runs) assert.ok(all.includes(`<b>${run.ticker}</b>`));
+});
+
+test('the sheet gets one row per ticker, with the same columns', () => {
+  const rows = sheetRows(
+    [poll([FINISHED], 5), { ticker: 'KO', status: 'failed', error: 'x', run_id: null }],
+    '2026-12-10',
+  );
+  assert.deepEqual(rows[0], {
+    date: '2026-12-10',
+    ticker: 'AAPL',
+    status: 'completed',
+    confidence: 0.8,
+    headline: SUMMARY.headline,
+    top_risk: SUMMARY.top_risk,
+    link: SUMMARY.filing_url,
+    run_id: 'abc',
+    error: '',
+  });
+  assert.deepEqual(Object.keys(rows[1]), Object.keys(rows[0]));
+});
+
+test('the watchlist is split, tidied and checked', () => {
+  assert.deepEqual(parseWatchlist(' aapl, MSFT;brk-b  BRK.B\nAAPL, 123 TOOLONG '), {
+    tickers: ['AAPL', 'MSFT', 'BRK.B'],
+    invalid: ['123', 'TOOLONG'],
+  });
+  assert.deepEqual(parseWatchlist(undefined), { tickers: [], invalid: [] });
+});
+
+test('a message is read as one ticker or not at all', () => {
+  for (const text of ['aapl', ' $AAPL ', '/research AAPL', '/research@my_bot aapl']) {
+    assert.equal(parseRequest(text), 'AAPL', text);
+  }
+  for (const text of ['', '/start', 'AAPL MSFT', 'what about apple?', 'ſ', undefined]) {
+    assert.equal(parseRequest(text), null, String(text));
+  }
+});

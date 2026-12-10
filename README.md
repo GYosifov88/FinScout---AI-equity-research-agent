@@ -24,8 +24,9 @@ A research run takes a while, so it is a job: submit it, then poll.
 |---|---|
 | `GET /health` | 200, no key needed |
 | `POST /research` `{"ticker":"AAPL"}`, optionally `"force":true` | 202 with `run_id`, `status` and `reused` |
-| `GET /research/{run_id}` | 200 with `status`, and `report`, `sources`, `errors`, `usage` when finished; 404 if unknown |
+| `GET /research/{run_id}` | 200 with `status`, and `report`, `summary`, `sources`, `errors`, `usage` when finished; 404 if unknown |
 
+- `summary` has the `headline`, `confidence`, `top_risk` and latest `filing_url`, for the n8n digest.
 - `status` is `queued` or `running` while you wait, then `completed`, `completed_with_warnings` or `failed`.
 - A missing or wrong key is 401; a malformed ticker is 422.
 - One run executes at a time; the rest wait in the order they arrived. A run is failed after `RUN_TIMEOUT_S`
@@ -37,6 +38,8 @@ A research run takes a while, so it is a job: submit it, then poll.
 - If the service stops, runs still queued or running are marked `failed` at the next start.
 - It listens on 127.0.0.1 only and runs as a single process. If you start uvicorn yourself, keep both:
   `uv run uvicorn app.api.main:app --host 127.0.0.1 --workers 1`.
+
+The weekday digest and the Telegram bot are n8n workflows: see [n8n/README.md](n8n/README.md).
 
 Check live market data for one ticker:
 
@@ -55,7 +58,7 @@ flagship critic):
 
     uv run python scripts/research.py AAPL
 
-Status: S2 built, S3 API built. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst -> critic ->
+Status: S2 and S3 built; the n8n workflows are not yet connected to real accounts. The graph is `market_data -> planner -> fetch_filings -> retrieve -> analyst -> critic ->
 finalize`. A claim that fails the number check, or is unsupported, overclaimed or advice, sends the draft back
 to `analyst` (through `fetch_filings` if the critic also wants more evidence), at most `MAX_REVISIONS` (2)
 times. Coverage gaps alone are listed in the report instead.

@@ -19,7 +19,15 @@ async def test_a_run_goes_from_queued_to_its_result(store):
     await store.start(run_id, "2026-12-08")
     assert (await store.get(run_id))["status"] == "running"
 
-    await store.finish(run_id, "completed", "# report", ["https://a"], ["a gap"], [{"node": "x"}])
+    await store.finish(
+        run_id,
+        "completed",
+        "# report",
+        ["https://a"],
+        ["a gap"],
+        [{"node": "x"}],
+        {"headline": "Up."},
+    )
 
     run = await store.get(run_id)
     assert (run["status"], run["report"]) == ("completed", "# report")
@@ -28,6 +36,7 @@ async def test_a_run_goes_from_queued_to_its_result(store):
         ["a gap"],
         [{"node": "x"}],
     )
+    assert run["summary"] == {"headline": "Up."}
     assert run["started_at"] and run["finished_at"]
 
 

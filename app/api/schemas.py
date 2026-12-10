@@ -28,6 +28,15 @@ class ResearchAccepted(BaseModel):
     reused: bool  # an earlier request's run
 
 
+class RunSummary(BaseModel):
+    """The report in a few fields, for the digest. A null field had nothing that held up."""
+
+    headline: str | None
+    confidence: float | None  # null when the critic was unavailable
+    top_risk: str | None
+    filing_url: str | None  # the latest filing read
+
+
 class RunResponse(BaseModel):
     """`report` is null until the run finishes, and stays null if it never produced one."""
 
@@ -39,6 +48,7 @@ class RunResponse(BaseModel):
     started_at: str | None
     finished_at: str | None
     report: str | None
+    summary: RunSummary | None  # null whenever there is no report
     sources: list[str]
     errors: list[str]
     usage: list[dict[str, Any]]  # tokens per model call

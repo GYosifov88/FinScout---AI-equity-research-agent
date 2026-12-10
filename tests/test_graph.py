@@ -384,6 +384,47 @@ async def test_placeholders_in_review_text_are_filled_under_issues(build_graph):
     assert "{" not in report
 
 
+async def test_the_summary_gives_the_digest_its_fields(build_graph):
+    out = await build_graph(provider()).ainvoke(request())
+
+    assert out["summary"] == {
+        "headline": "Revenue was $478.8B.",
+        "confidence": 0.8,
+        "top_risk": "The filing describes the business.",
+        "filing_url": max(out["filings"], key=lambda f: f["report_date"])["url"],
+    }
+
+
+async def test_the_summary_leaves_out_what_the_report_removed(build_graph):
+    graph = build_graph(
+        provider(), analyst=analyst_llm(headline=INVENTED, risks=[INVENTED]), max_revisions=0
+    )
+
+    summary = (await graph.ainvoke(request()))["summary"]
+
+    assert (summary["headline"], summary["top_risk"]) == (None, None)
+
+
+async def test_the_summary_prefers_an_undisputed_risk_and_marks_a_disputed_one(build_graph):
+    first = Claim(text="Supply could be disrupted.", evidence=["P1"])
+    second = Claim(text="Competition is strong.", evidence=["P1"])
+    review = critique(
+        claim_issues=[ClaimReview(claim="risks.0", problem="overclaim", fix="Soften it.")]
+    )
+
+    async def top_risk(risks):
+        graph = build_graph(
+            provider(),
+            analyst=analyst_llm(risks=risks),
+            critic=critic_llm(review),
+            max_revisions=0,
+        )
+        return (await graph.ainvoke(request()))["summary"]["top_risk"]
+
+    assert await top_risk([first, second]) == "Competition is strong."
+    assert await top_risk([first]) == "Supply could be disrupted. (disputed)"
+
+
 async def test_revision_limit_is_configurable(build_graph):
     graph = build_graph(provider(), analyst=analyst_llm(bull=[INVENTED]), max_revisions=0)
     out = await graph.ainvoke(request())

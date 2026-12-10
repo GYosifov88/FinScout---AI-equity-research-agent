@@ -159,7 +159,24 @@ async def test_missing_company_facts_degrades_to_a_warning(tmp_path):
 
 
 async def test_broken_response_is_wrapped_and_not_cached(tmp_path):
-    with pytest.raises(FilingsError, match="JSONDecodeError"):
+    with pytest.raises(FilingsError) as raised:
         broken = FakeSec({TICKERS_URL: b"<html>maintenance</html>"})
         await edgar_provider(tmp_path, broken).get_filings("AAPL")
+    assert str(raised.value) == "EDGAR failed for AAPL (JSONDecodeError)"
     assert (await edgar_provider(tmp_path).get_filings("AAPL")).filings
+
+
+async def test_broken_company_facts_are_named_by_type_only(tmp_path, caplog):
+    broken = FakeSec({"companyfacts": b'{"facts": "not an object"}'})
+
+    bundle = await edgar_provider(tmp_path, broken).get_filings("AAPL")
+
+    (warning,) = [w for w in bundle.warnings if "company facts" in w]
+    assert warning == "XBRL company facts unavailable: AttributeError"  # not the library's text
+    assert "has no attribute" in caplog.text  # which stays in the log
+
+
+async def test_the_service_s_own_facts_error_is_kept(tmp_path):
+    bundle = await edgar_provider(tmp_path, FakeSec({"companyfacts": 404})).get_filings("AAPL")
+
+    assert any("unavailable: SEC returned HTTP 404 for https://" in w for w in bundle.warnings)

@@ -3,7 +3,7 @@ import asyncio
 import aiosqlite
 import pytest
 
-from app.storage.db import INTERRUPTED, SCHEMA, RunStore, open_db
+from app.storage.db import INTERRUPTED, SCHEMA, LimitReached, QueueFull, RunStore, open_db
 
 
 @pytest.fixture
@@ -139,3 +139,64 @@ async def test_an_s0_database_is_upgraded_in_place(tmp_path):
 
     assert (old["report"], old["sources"], old["errors"]) == ("# old", [], [])
     assert not reused  # it has no date, so it cannot be today's
+
+
+async def _done(store, ticker, force=False):
+    run_id, _, reused = await store.claim(ticker, "2026-12-08", force=force)
+    assert not reused
+    await store.finish(run_id, "completed", "# report")
+    return run_id
+
+
+async def test_force_reruns_a_ticker_once_a_day(store):
+    await _done(store, "AAPL")
+    rerun = await _done(store, "AAPL", force=True)
+
+    with pytest.raises(LimitReached, match="AAPL was already rerun"):
+        await store.claim("AAPL", "2026-12-08", force=True)
+
+    assert await store.claim("AAPL", "2026-12-08") == (rerun, "completed", True)
+    assert (await store.claim("AAPL", "2026-12-09", force=True))[2] is False  # a new day
+    assert (await store.claim("MSFT", "2026-12-08", force=True))[2] is False  # another ticker
+
+
+async def test_force_with_no_report_to_skip_is_not_a_rerun(store):
+    failed, _, _ = await store.claim("AAPL", "2026-12-08", force=True)
+    await store.finish(failed, "failed", errors=["boom"])
+    await _done(store, "AAPL", force=True)  # a failed run is retried anyway: not counted
+
+    await _done(store, "AAPL", force=True)  # the one rerun of the report
+
+    with pytest.raises(LimitReached):
+        await store.claim("AAPL", "2026-12-08", force=True)
+
+
+async def test_new_runs_stop_at_the_daily_limit(tmp_path):
+    conn = await open_db(tmp_path / "runs.sqlite")
+    store = RunStore(conn, max_runs_per_day=2)
+    first, _, _ = await store.claim("AAPL", "2026-12-08")
+    failed, _, _ = await store.claim("MSFT", "2026-12-08")
+    await store.finish(failed, "failed", errors=["boom"])
+
+    with pytest.raises(LimitReached, match="daily limit of 2"):
+        await store.claim("KO", "2026-12-08")
+    with pytest.raises(LimitReached):
+        await store.claim("MSFT", "2026-12-08")  # a retry is a new run too
+
+    assert await store.claim("AAPL", "2026-12-08") == (first, "queued", True)  # joining is free
+    assert (await store.claim("KO", "2026-12-09"))[2] is False  # the next day
+    await conn.close()
+
+
+async def test_a_full_queue_refuses_a_new_run_but_not_a_joined_one(store):
+    waiting, _, _ = await store.claim("AAPL", "2026-12-08")
+
+    with pytest.raises(QueueFull):
+        await store.claim("MSFT", "2026-12-08", has_room=lambda: False)
+
+    assert await store.claim("AAPL", "2026-12-08", has_room=lambda: False) == (
+        waiting,
+        "queued",
+        True,
+    )
+    assert (await store.claim("MSFT", "2026-12-08"))[2] is False  # nothing was left behind

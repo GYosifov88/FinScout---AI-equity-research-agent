@@ -144,13 +144,16 @@ async def test_works_in_a_path_with_spaces_and_dash(tmp_path):
     assert await r.search("AAPL", ["a-10k"], ask("margin"), k=1)
 
 
-async def test_embedding_failures_are_wrapped(tmp_path):
+async def test_embedding_failures_are_wrapped_without_their_details(tmp_path, caplog):
     class Broken(WordHashEmbedder):
         def embed_passages(self, texts):
-            raise OSError("model download failed")
+            raise OSError(r"model download failed: C:\Users\someone\.cache")
 
-    with pytest.raises(RetrievalError, match="model download failed"):
+    with pytest.raises(RetrievalError) as raised:
         await retriever(tmp_path, Broken()).index("AAPL", document())
+
+    assert str(raised.value) == "retrieval failed (OSError)"
+    assert "model download failed: C:" in caplog.text  # the details stay in the log
 
 
 async def test_target_section_is_not_crowded_out_by_a_better_match_elsewhere(tmp_path):

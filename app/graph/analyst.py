@@ -1,5 +1,6 @@
 """Analyst node: computes the figures and asks for a cited thesis, or for a revision of it."""
 
+import re
 from dataclasses import asdict
 
 from app.evidence.figures import build_figures
@@ -12,14 +13,21 @@ from app.tools.filings import CompanyFacts
 from app.tools.market import MarketSnapshot
 from app.verification.claims import cited_ids, claims_of, tidy
 
+# Any spelling of a passage tag, opening or closing: "</PASSAGE", "< / passage", "<Passage".
+_PASSAGE_TAG = re.compile(r"<(?=\s*/?\s*passage)", re.IGNORECASE)
+
+
+def quote_passage_text(text: str) -> str:
+    """Filing text can neither close its own block nor open one that looks like evidence."""
+    return _PASSAGE_TAG.sub("&lt;", text)
+
 
 def passage_ids(state: ResearchState) -> dict[str, dict]:
     return {f"P{n}": p for n, p in enumerate(state.get("retrieved", []), 1)}
 
 
 def _passage_block(passage_id: str, passage: dict) -> str:
-    # Filing text cannot close its own block.
-    text = passage["text"].replace("</passage", "< /passage")
+    text = quote_passage_text(passage["text"])
     return (
         f'<passage id="{passage_id}" source="{passage["form"]} for the period ended '
         f'{passage["report_date"]}, {passage["section_title"]}">\n{text}\n</passage>'

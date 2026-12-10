@@ -1,11 +1,15 @@
 """One structured-output call, behind an interface the graph can be tested without OpenAI."""
 
+import logging
 from dataclasses import dataclass
 from typing import Protocol
 
 from pydantic import BaseModel
 
+from app.errors import public_reason
 from app.llm.models import Role, get_model, model_name
+
+log = logging.getLogger(__name__)
 
 
 class LLMError(Exception):
@@ -50,9 +54,12 @@ class OpenAIStructuredLLM:
             ).with_structured_output(schema, method="json_schema", strict=True, include_raw=True)
             response = await model.ainvoke([("system", system), ("human", user)])
         except Exception as e:  # auth, rate limit, timeout, refusal, truncated output
-            raise LLMError(f"{name}: {type(e).__name__}: {str(e)[:300]}") from e
+            reason = public_reason(e, log, f"{name} call failed")
+            raise LLMError(f"{name}: model call failed ({reason})") from e
         tokens = response["raw"].usage_metadata or {}
         usage = Usage(name, tokens.get("input_tokens", 0), tokens.get("output_tokens", 0))
         if response["parsed"] is None:
-            raise LLMError(f"{name}: unusable output: {response['parsing_error']}"[:300], usage)
+            error = response.get("parsing_error")
+            reason = public_reason(error, log, f"{name} output") if error else "no output"
+            raise LLMError(f"{name}: unusable output ({reason})", usage)
         return Result(response["parsed"], usage)

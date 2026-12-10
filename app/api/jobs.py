@@ -15,11 +15,12 @@ log = logging.getLogger(__name__)
 
 
 class JobRunner:
-    def __init__(self, graph, store: RunStore, timeout_s: float):
+    def __init__(self, graph, store: RunStore, timeout_s: float, max_queued: int = 0):
         self._graph = graph
         self._store = store
         self._timeout_s = timeout_s  # per run, counted from its start, not its submission
-        self._queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue()
+        # Waiting runs, not counting the one in progress. 0: no limit.
+        self._queue: asyncio.Queue[tuple[str, str]] = asyncio.Queue(maxsize=max_queued)
         self._worker: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -32,7 +33,11 @@ class JobRunner:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._worker
 
+    def has_room(self) -> bool:
+        return not self._queue.full()
+
     def submit(self, run_id: str, ticker: str) -> None:
+        """Raises `asyncio.QueueFull` when there is no room: ask `has_room` first."""
         self._queue.put_nowait((run_id, ticker))
 
     async def _work(self) -> None:

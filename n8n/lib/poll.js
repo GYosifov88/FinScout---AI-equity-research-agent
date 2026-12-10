@@ -16,6 +16,8 @@ function describeFailure(response) {
   if (code === 401) return 'the service refused the API key (401)';
   if (code === 404) return 'the service does not know this run (404)';
   if (code === 422) return 'the service rejected the ticker (422)';
+  if (code === 429) return 'a daily limit is reached; try again tomorrow (429)';
+  if (code === 503) return 'too many runs are waiting; try again later (503)';
   if (code) return `the service answered ${code}`;
   return 'the service did not answer';
 }

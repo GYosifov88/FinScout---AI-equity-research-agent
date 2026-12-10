@@ -3,11 +3,13 @@
 import asyncio
 import datetime as dt
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
 
+from app.errors import public_reason
 from app.storage.cache import CachedFiling, SourceCache
 from app.tools.edgar_client import EdgarClient, RateLimiter
 from app.tools.filing_sections import PARSER_VERSION, extract_sections, html_to_text
@@ -24,6 +26,8 @@ from app.tools.filings import (
     UnsupportedFiler,
 )
 from app.tools.xbrl import parse_company_facts
+
+log = logging.getLogger(__name__)
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
@@ -69,7 +73,8 @@ class EdgarProvider:
         except TimeoutError as e:
             raise FilingsError(f"SEC EDGAR timed out for {ticker}") from e
         except Exception as e:  # malformed JSON or HTML, disk errors
-            raise FilingsError(f"EDGAR failed for {ticker}: {type(e).__name__}: {e}") from e
+            reason = public_reason(e, log, f"EDGAR for {ticker}")
+            raise FilingsError(f"EDGAR failed for {ticker} ({reason})") from e
 
     async def get_document(self, accession: str) -> FilingDocument:
         cached = await asyncio.to_thread(self._cache.get_filing, accession)
@@ -199,7 +204,9 @@ class EdgarProvider:
         try:
             facts = parse_company_facts(await self._get_json(url), url, as_of)
         except Exception as e:  # filings are still useful without the structured numbers
-            warnings.append(f"XBRL company facts unavailable: {e}")
+            own = isinstance(e, FilingsError)
+            reason = str(e) if own else public_reason(e, log, "XBRL company facts")
+            warnings.append(f"XBRL company facts unavailable: {reason}")
             return None
         core = ("revenue", "net_income", "total_assets")
         if missing := [m for m in core if m not in facts.metrics]:

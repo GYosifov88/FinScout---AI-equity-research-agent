@@ -2,6 +2,7 @@
 
 import asyncio
 import datetime as dt
+import logging
 import math
 from collections.abc import Callable
 from typing import Any
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 
+from app.errors import public_reason
 from app.tools.market import (
     Fundamentals,
     KeyStats,
@@ -20,6 +22,8 @@ from app.tools.market import (
     Valuation,
     compute_price_stats,
 )
+
+log = logging.getLogger(__name__)
 
 SOURCE = "Yahoo Finance (yfinance)"
 STALE_AFTER_DAYS = 10
@@ -56,9 +60,8 @@ class YFinanceProvider:
         except TimeoutError as e:
             raise MarketDataError(f"Yahoo Finance timed out for {ticker}") from e
         except Exception as e:  # yfinance raises many unrelated types
-            raise MarketDataError(
-                f"Yahoo Finance failed for {ticker}: {type(e).__name__}: {e}"
-            ) from e
+            reason = public_reason(e, log, f"Yahoo Finance for {ticker}")
+            raise MarketDataError(f"Yahoo Finance failed for {ticker} ({reason})") from e
 
     def _fetch(self, ticker: str) -> MarketSnapshot:
         symbol = ticker.upper().replace(".", "-")  # BRK.B is BRK-B on Yahoo

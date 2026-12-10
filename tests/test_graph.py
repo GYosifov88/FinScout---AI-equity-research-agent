@@ -22,6 +22,7 @@ from tests.llm_fakes import (
     planner_llm,
 )
 from tests.rag_fakes import WordHashEmbedder
+from tests.test_structured import SECRET, broken_llm
 
 
 @pytest.fixture
@@ -179,6 +180,16 @@ async def test_analyst_failure_fails_the_run(build_graph):
     assert "analyst unavailable: timed out" in out["final_report"]
     assert out["figures"]
     assert DISCLAIMER in out["final_report"]
+
+
+async def test_a_library_error_reaches_neither_the_errors_nor_the_report(build_graph, monkeypatch):
+    out = await build_graph(provider(), analyst=broken_llm(monkeypatch)).ainvoke(request())
+
+    assert out["status"] == "failed"
+    assert any("model call failed (PermissionError)" in e for e in out["errors"])
+    shown = "\n".join([*out["errors"], out["final_report"]])
+    for detail in ("sk-proj", "C:\\Users", SECRET):
+        assert detail not in shown
 
 
 # --- The self-correction loop ----------------------------------------------

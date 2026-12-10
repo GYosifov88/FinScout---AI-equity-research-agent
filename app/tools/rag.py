@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import logging
 import math
 import re
 import threading
@@ -10,10 +11,13 @@ from pathlib import Path
 import chromadb
 from chromadb.config import Settings
 
+from app.errors import public_reason
 from app.tools.chunking import Chunk, chunk_sections
 from app.tools.embeddings import Embedder
 from app.tools.filings import FilingDocument
 from app.tools.retrieval import Passage, Query, RetrievalError
+
+log = logging.getLogger(__name__)
 
 WRITE_BATCH = 64  # progress is saved after each batch, so an interrupted run resumes
 OVERFETCH = 3  # a 10-Q often repeats 10-K text; fetch extra to still return k after dedup
@@ -99,7 +103,7 @@ class ChromaRetriever:
         except TimeoutError as e:
             raise RetrievalError(f"retrieval timed out after {self._timeout_s:.0f}s") from e
         except Exception as e:  # model download, torch, Chroma and disk errors
-            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+            raise RetrievalError(f"retrieval failed ({public_reason(e, log, 'retrieval')})") from e
 
     def _open(self):
         if self._collection is None:

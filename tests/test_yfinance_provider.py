@@ -80,9 +80,12 @@ async def test_empty_history_for_known_company_is_an_error():
         await provider(history=pd.DataFrame()).get_snapshot("AAPL")
 
 
-async def test_library_errors_are_wrapped():
-    with pytest.raises(MarketDataError, match="RuntimeError"):
-        await provider(error=RuntimeError("rate limited")).get_snapshot("AAPL")
+async def test_library_errors_are_wrapped_without_their_details(caplog):
+    with pytest.raises(MarketDataError) as raised:
+        await provider(error=RuntimeError("rate limited for 10.0.0.7")).get_snapshot("AAPL")
+
+    assert str(raised.value) == "Yahoo Finance failed for AAPL (RuntimeError)"
+    assert "rate limited for 10.0.0.7" in caplog.text
 
 
 async def test_timeout():

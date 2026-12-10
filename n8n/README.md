@@ -13,7 +13,10 @@ Both call `/health` first. If the service does not answer, you get a "FinScout o
 - **Reply (B):** the status, confidence and headline, then every section (what the company does, recent trend,
   bull case, bear case, key risks, valuation) and the filing link. A long thesis arrives as several messages.
 
-Neither includes the Evidence appendix or the list of issues. They are in the full report
+If claims were removed or disputed, the reply (B) ends with a short **Issues** list saying in which section and
+why. Coverage gaps are not listed there.
+
+Neither includes the Evidence appendix. It and the detailed issues are in the full report
 (`GET /research/{run_id}`, which needs the API key).
 
 ## Setup

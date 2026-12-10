@@ -47,6 +47,7 @@ class ThesisBody(BaseModel):
 
     headline: str | None
     sections: list[ThesisSection]
+    warnings: list[str] = []  # claims removed or disputed; runs stored earlier have none
 
 
 class RunResponse(BaseModel):

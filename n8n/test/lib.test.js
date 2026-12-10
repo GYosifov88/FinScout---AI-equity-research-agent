@@ -322,3 +322,18 @@ test('the digest stays short even when a run carries the whole thesis', () => {
   const [message] = formatDigest([poll([FINISHED], 5)], 'FinScout digest');
   assert.doesNotMatch(message, /Bull case|Services keep growing/);
 });
+
+test('warnings are listed after the sections, and only when there are some', () => {
+  const run = thesisRun(THESIS.sections);
+  for (const warnings of [undefined, []]) {
+    run.thesis.warnings = warnings;
+    assert.doesNotMatch(formatThesis(run).join(), /Issues/);
+  }
+
+  run.thesis.warnings = ['Bull case: 1 claim removed (unsupported)'];
+  const [message] = formatThesis(run);
+  assert.match(
+    message,
+    /The P\/E is 30\.\n\n<b>Issues<\/b>\n• Bull case: 1 claim removed \(unsupported\)\n\n<a /,
+  );
+});

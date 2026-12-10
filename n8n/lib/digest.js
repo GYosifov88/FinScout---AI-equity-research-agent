@@ -143,10 +143,12 @@ function formatThesis(run) {
   const asOf = run.as_of_date ? ` · as of ${escapeHtml(run.as_of_date)}` : '';
   const headline = pieces(thesis.headline || 'No headline passed the checks.');
   const link = filingLink(run);
+  const warnings = thesis.warnings || [];
   return pack([
     [`${formatTitle(run)} · confidence ${formatConfidence(summary.confidence)}${asOf}`],
     headline.map((part) => `<b>${escapeHtml(part)}</b>`),
     ...thesis.sections.map(sectionLines),
+    ...(warnings.length ? [sectionLines({ title: 'Issues', claims: warnings })] : []),
     [...(link ? [link] : []), `<i>${DISCLAIMER}</i>`],
   ]);
 }

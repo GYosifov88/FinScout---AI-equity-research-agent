@@ -14,6 +14,7 @@ Both are taken from the claims the report keeps, so nothing removed from the rep
 """
 
 import re
+from collections import Counter
 
 from app.evidence.models import Figure
 from app.evidence.wording import PLACEHOLDER, fill
@@ -110,8 +111,19 @@ def _sentence(claim: Claim, marked: set[int], figures: dict[str, Figure]) -> str
     return f"{text} (disputed)" if id(claim) in marked else text
 
 
+def _warnings(flagged: Counter[tuple[str, str]]) -> list[str]:
+    """One short line per section and kind of problem: claims removed or disputed, nothing else."""
+    return [
+        f"{HEADINGS.get(section, 'Headline')}: {n} claim{'s' if n > 1 else ''} {what}"
+        for (section, what), n in flagged.items()
+    ]
+
+
 def _thesis_body(
-    kept: dict[str, list[Claim]], marked: set[int], figures: dict[str, Figure]
+    kept: dict[str, list[Claim]],
+    marked: set[int],
+    figures: dict[str, Figure],
+    flagged: Counter[tuple[str, str]],
 ) -> dict:
     """Every section in report order; one with no supported claims has an empty list."""
     headline = [_sentence(c, marked, figures) for c in kept["headline"]]
@@ -121,6 +133,7 @@ def _thesis_body(
             {"title": title, "claims": [_sentence(c, marked, figures) for c in kept[section]]}
             for section, title in HEADINGS.items()
         ],
+        "warnings": _warnings(flagged),
     }
 
 
@@ -162,6 +175,7 @@ def _thesis_blocks(
 
     kept: dict[str, list[Claim]] = {section: [] for section in THESIS_SECTIONS}
     marked: set[int] = set()
+    flagged: Counter[tuple[str, str]] = Counter()  # (section, what happened to a claim)
     issues = []
     for section, index, claim in claims_of(thesis):
         reviews = disputed.pop(f"{section}.{index}", [])
@@ -169,13 +183,16 @@ def _thesis_blocks(
         if problems := rejected.get((section, index)):
             kinds = "; ".join(p.split(":")[0] for p in problems)  # without the unverified values
             issues.append(f"removed a {section} claim that failed the evidence check: {kinds}")
+            flagged[section, "removed (failed the evidence check)"] += 1
             continue
         if reviews and is_numeric(claim):
             issues.append(f"removed a {section} claim with a number the review found {verdicts}")
+            flagged[section, f"removed ({verdicts})"] += 1
             continue
         kept[section].append(claim)
         if reviews:
             marked.add(id(claim))
+            flagged[section, f"disputed ({verdicts})"] += 1
             fixes = " ".join(_comment(r["fix"], figures) for r in reviews)
             issues.append(
                 f'disputed {section} claim "{_excerpt(claim.text, 60)}" ({verdicts}): {fixes}'
@@ -206,7 +223,7 @@ def _thesis_blocks(
     blocks.append("## Sources\n" + "\n".join(f"- S{n}: {u}" for n, u in enumerate(urls, 1)))
     chat = {
         "summary": _summary(state, kept, marked, figures),
-        "thesis": _thesis_body(kept, marked, figures),
+        "thesis": _thesis_body(kept, marked, figures, flagged),
     }
     return blocks, issues, gaps, chat
 

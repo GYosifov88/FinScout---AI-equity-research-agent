@@ -186,6 +186,7 @@ Run in a local n8n 2.50.8 (2026-12-10) against the real API with offline fakes a
 ### Addition: full thesis on demand (`feat/on-demand-full-thesis`)
 
 - **API:** `GET /research/{run_id}` also returns `thesis` (`headline`, and `sections` with a `title` and `claims`), from the claims the report keeps, without evidence IDs. A disputed claim is marked.
+- **Issues:** `thesis.warnings` has one line per section and kind of problem, for claims removed or disputed only. Workflow B shows them under "Issues"; coverage gaps, evidence requests and other errors stay in the full report.
 - **Workflow B** replies with all six sections and the filing link, split between sections into messages of at most 4096 characters. A run stored before this change has no `thesis` and gets the short reply.
 - **Workflow A** is unchanged: a short block per ticker.
 

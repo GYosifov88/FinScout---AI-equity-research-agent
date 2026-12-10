@@ -5,12 +5,16 @@ n8n schedules and delivers; all the reasoning stays in the FinScout service.
 | File | What it does |
 |---|---|
 | `workflows/a-weekday-digest.json` | Weekdays at 08:00 Europe/Sofia: researches the watchlist, sends a Telegram digest, logs one row per ticker to a Google Sheet |
-| `workflows/b-on-demand.json` | Send the bot a ticker (`AAPL` or `/research AAPL`) and it replies with the result |
+| `workflows/b-on-demand.json` | Send the bot a ticker (`AAPL` or `/research AAPL`) and it replies with the full thesis |
 
 Both call `/health` first. If the service does not answer, you get a "FinScout offline" message instead.
 
-Per ticker, the message shows the status, confidence, thesis headline, top risk and a link to the latest SEC
-filing. The full report stays in the service (`GET /research/{run_id}`, which needs the API key).
+- **Digest (A):** per ticker, the status, confidence, thesis headline, top risk and a link to the latest SEC filing.
+- **Reply (B):** the status, confidence and headline, then every section (what the company does, recent trend,
+  bull case, bear case, key risks, valuation) and the filing link. A long thesis arrives as several messages.
+
+Neither includes the Evidence appendix or the list of issues. They are in the full report
+(`GET /research/{run_id}`, which needs the API key).
 
 ## Setup
 
@@ -68,5 +72,5 @@ editor are lost at the next import unless you copy them back here.
 | File | Contents |
 |---|---|
 | `lib/poll.js` | what each status answer means, and the cap on attempts |
-| `lib/digest.js` | the Telegram messages and sheet rows |
+| `lib/digest.js` | the Telegram messages (digest and full thesis) and sheet rows |
 | `lib/tickers.js` | reading the watchlist and incoming messages |

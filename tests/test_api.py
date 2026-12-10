@@ -38,6 +38,13 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize("path", ["/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"])
+def test_the_api_docs_are_not_served(client, path):
+    assert client.get(path).status_code == 404  # even with the key
+    del client.headers["X-API-Key"]
+    assert client.get(path).status_code == 404
+
+
 def wait_for_result(client, run_id: str) -> dict:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:

@@ -99,7 +99,8 @@ async def lifespan(app: FastAPI):
         await db.close()
 
 
-app = FastAPI(title="FinScout", lifespan=lifespan)
+# No /docs, /redoc or /openapi.json: they need no key, and the tunnel would publish them.
+app = FastAPI(title="FinScout", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 # Everything here needs the key. /health stays open, so n8n can tell offline from refused.
 protected = APIRouter(dependencies=[Depends(require_api_key)])
 

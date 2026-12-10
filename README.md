@@ -30,6 +30,7 @@ A research run takes a while, so it is a job: submit it, then poll.
 - `thesis` has the `headline` and every section's claims, without the evidence appendix, for the Telegram reply.
 - `status` is `queued` or `running` while you wait, then `completed`, `completed_with_warnings` or `failed`.
 - A missing or wrong key is 401; a malformed ticker is 422.
+- FastAPI's `/docs`, `/redoc` and `/openapi.json` are turned off, because the tunnel would make them public.
 - One run executes at a time; the rest wait in the order they arrived. A run is failed after `RUN_TIMEOUT_S`
   (900 s) of running.
 - Asking for a ticker again returns the run already queued or running, or today's finished report

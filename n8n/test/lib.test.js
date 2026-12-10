@@ -57,6 +57,8 @@ test('a refused or unanswered request is a failed run, not polled', () => {
   const cases = [
     [{ statusCode: 401, body: { detail: 'x' } }, /API key/],
     [{ statusCode: 422, body: {} }, /ticker/],
+    [{ statusCode: 429, body: { detail: 'x' } }, /daily limit/],
+    [{ statusCode: 503, body: { detail: 'x' } }, /try again later/],
     [{ statusCode: 502, body: '<html>' }, /502/],
     [{ error: { message: 'ECONNREFUSED' } }, /did not answer/],
   ];

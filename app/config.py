@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     retrieval_top_k: int = 4  # passages per research question
     rag_timeout_s: float = 600.0
     run_timeout_s: float = 900.0  # a whole research run, once it has started
+    max_runs_per_day: int = 50  # new runs a day, all tickers; more are refused with 429
+    max_queued_runs: int = 25  # runs waiting behind the current one; more are refused with 503
     api_key: str = ""
     api_port: int = 8000  # the host is fixed at 127.0.0.1
     data_dir: Path = Path("data")

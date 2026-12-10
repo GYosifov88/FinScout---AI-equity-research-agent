@@ -3,6 +3,7 @@
 import asyncio
 import json
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,12 +29,26 @@ ADDED_COLUMNS = {
     "usage": "TEXT",  # JSON list, tokens per model call
     "summary": "TEXT",  # JSON object, or NULL when there is no report
     "thesis": "TEXT",  # JSON object, likewise
+    "forced": "INTEGER NOT NULL DEFAULT 0",  # 1: started by `force` in place of a report
 }
 JSON_COLUMNS = ("sources", "errors", "usage")  # lists, empty until the run finishes
 OBJECT_COLUMNS = ("summary", "thesis")
 
 UNFINISHED = ("queued", "running")
 INTERRUPTED = "interrupted: the service stopped before the run finished"
+FORCED_PER_TICKER_PER_DAY = 1
+
+
+class Refused(Exception):
+    """A new run may not start now. The message is for the client."""
+
+
+class LimitReached(Refused):
+    """A daily limit: asking again today will not help."""
+
+
+class QueueFull(Refused):
+    """Too many runs are waiting: asking again later will."""
 
 
 async def open_db(path: Path) -> aiosqlite.Connection:
@@ -50,28 +65,67 @@ async def open_db(path: Path) -> aiosqlite.Connection:
 
 
 class RunStore:
-    def __init__(self, conn: aiosqlite.Connection):
+    def __init__(self, conn: aiosqlite.Connection, max_runs_per_day: int | None = None):
         self._conn = conn
         self._claim = asyncio.Lock()
+        self._max_runs_per_day = max_runs_per_day  # None: no limit
 
     async def claim(
-        self, ticker: str, as_of_date: str, force: bool = False
+        self,
+        ticker: str,
+        as_of_date: str,
+        force: bool = False,
+        has_room: Callable[[], bool] = lambda: True,
     ) -> tuple[str, str, bool]:
         """The run that answers a request for `ticker`: (run_id, status, reused).
 
         A run still queued or running is joined. A finished report from the same day is
         reused. A failed run is not, so asking again retries. `force` skips the finished report
         only: a run in progress is still joined, so one ticker is never billed twice at once.
+
+        Only a new run is limited, so joining or reusing always works. `LimitReached`: the day's
+        runs are used up, or `force` already skipped this ticker's report today. `QueueFull`:
+        `has_room` said no. It is asked under the lock, so the caller must queue the run before
+        it next awaits.
         """
         async with self._claim:  # two requests at once must not both create a run
             if found := await self._reusable(ticker, None if force else as_of_date):
                 return *found, True
+            # With nothing in progress, a report today means `force` is skipping it.
+            forced = force and await self._reusable(ticker, as_of_date) is not None
+            if forced and await self._forced_today(ticker, as_of_date) >= (
+                FORCED_PER_TICKER_PER_DAY
+            ):
+                raise LimitReached(
+                    f"{ticker} was already rerun with force today; ask without force for its"
+                    " latest report"
+                )
+            limit = self._max_runs_per_day
+            if limit is not None and await self._runs_on(as_of_date) >= limit:
+                raise LimitReached(f"the daily limit of {limit} runs is reached")
+            if not has_room():
+                raise QueueFull("too many runs are waiting; ask again later")
             run_id = uuid.uuid4().hex
             await self._write(
-                "INSERT INTO runs (run_id, ticker, status, as_of_date) VALUES (?, ?, ?, ?)",
-                (run_id, ticker, "queued", as_of_date),
+                "INSERT INTO runs (run_id, ticker, status, as_of_date, forced)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (run_id, ticker, "queued", as_of_date, int(forced)),
             )
             return run_id, "queued", False
+
+    async def _runs_on(self, as_of_date: str) -> int:
+        """Every run of the day counts, failed ones too: a failure can still have been billed."""
+        return await self._count("SELECT COUNT(*) FROM runs WHERE as_of_date = ?", (as_of_date,))
+
+    async def _forced_today(self, ticker: str, as_of_date: str) -> int:
+        return await self._count(
+            "SELECT COUNT(*) FROM runs WHERE ticker = ? AND as_of_date = ? AND forced = 1",
+            (ticker, as_of_date),
+        )
+
+    async def _count(self, sql: str, parameters: tuple) -> int:
+        async with self._conn.execute(sql, parameters) as cursor:
+            return (await cursor.fetchone())[0]
 
     async def _reusable(self, ticker: str, report_date: str | None) -> tuple[str, str] | None:
         """An unfinished run, or a report of `report_date`. No date matches no report."""

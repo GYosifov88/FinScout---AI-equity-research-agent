@@ -103,3 +103,15 @@ async def test_the_time_limit_cancels_the_node_inside_a_langgraph(store):
 
     assert run["errors"] == ["run timed out after 0.2s"]
     assert cancelled.is_set()
+
+
+async def test_the_queue_has_room_for_max_queued_runs(store):
+    runner = JobRunner(FakeGraph(), store, 5.0, max_queued=2)  # not started: nothing is taken
+    runner.submit("a", "AAPL")
+    assert runner.has_room()
+    runner.submit("b", "MSFT")
+
+    assert not runner.has_room()
+    with pytest.raises(asyncio.QueueFull):
+        runner.submit("c", "KO")
+    assert JobRunner(FakeGraph(), store, 5.0).has_room()  # no limit by default

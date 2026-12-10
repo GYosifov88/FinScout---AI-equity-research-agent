@@ -123,6 +123,43 @@ def test_force_starts_a_fresh_run_after_a_finished_report(client):
     assert (again["run_id"], again["reused"]) == (forced["run_id"], True)
 
 
+def test_a_new_run_past_the_daily_limit_is_429(monkeypatch, request):
+    monkeypatch.setenv("MAX_RUNS_PER_DAY", "1")
+    client = request.getfixturevalue("client")
+    first = client.post("/research", json={"ticker": "AAPL"})
+
+    refused = client.post("/research", json={"ticker": "MSFT"})
+
+    assert first.status_code == 202
+    assert refused.status_code == 429
+    assert "daily limit of 1" in refused.json()["detail"]
+    # Asking for the run that already exists still works.
+    assert client.post("/research", json={"ticker": "AAPL"}).json()["reused"] is True
+
+
+def test_a_forced_rerun_is_allowed_once_a_day(client):
+    first = client.post("/research", json={"ticker": "AAPL"}).json()
+    wait_for_result(client, first["run_id"])
+    forced = client.post("/research", json={"ticker": "AAPL", "force": True}).json()
+    wait_for_result(client, forced["run_id"])
+
+    again = client.post("/research", json={"ticker": "AAPL", "force": True})
+
+    assert again.status_code == 429
+    assert "without force" in again.json()["detail"]
+
+
+def test_a_new_run_with_the_queue_full_is_503(client):
+    client.app.state.runner.has_room = lambda: False
+
+    refused = client.post("/research", json={"ticker": "AAPL"})
+
+    assert refused.status_code == 503
+    assert refused.headers["retry-after"] == "300"
+    del client.app.state.runner.has_room  # room again: the refused run left nothing behind
+    assert client.post("/research", json={"ticker": "AAPL"}).json()["reused"] is False
+
+
 def test_unknown_run_is_404(client):
     assert client.get("/research/0000").status_code == 404
 

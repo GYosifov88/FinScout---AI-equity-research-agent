@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.graph.graph import build_graph
 from app.llm.structured import OpenAIStructuredLLM, StructuredLLM
 from app.storage.cache import SourceCache
-from app.storage.db import RunStore, open_db
+from app.storage.db import LimitReached, QueueFull, RunStore, open_db
 from app.tools.edgar import EdgarProvider
 from app.tools.embeddings import SentenceTransformerEmbedder
 from app.tools.filings import FilingsProvider
@@ -72,7 +72,7 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("API_KEY is not set; add a long random value to .env")
     db = await open_db(settings.db_path)
     try:
-        store = RunStore(db)
+        store = RunStore(db, settings.max_runs_per_day)
         if interrupted := await store.fail_unfinished():
             log.warning("marked %d interrupted run(s) as failed", interrupted)
         async with AsyncSqliteSaver.from_conn_string(str(settings.db_path)) as saver:
@@ -88,7 +88,7 @@ async def lifespan(app: FastAPI):
                 top_k=settings.retrieval_top_k,
                 max_revisions=settings.max_revisions,
             )
-            runner = JobRunner(graph, store, settings.run_timeout_s)
+            runner = JobRunner(graph, store, settings.run_timeout_s, settings.max_queued_runs)
             runner.start()
             app.state.store, app.state.runner = store, runner
             try:
@@ -115,13 +115,20 @@ async def research(req: ResearchRequest, request: Request, response: Response):
     """Queues a run and returns at once; poll the `Location` for the result.
 
     Asking again for a ticker returns the run already queued or running, or today's report.
-    `force` skips the report, not a run in progress.
+    `force` skips the report, not a run in progress, and only once per ticker a day.
+    A new run past the daily limit gets 429; one with the queue full gets 503.
     """
-    run_id, status, reused = await request.app.state.store.claim(
-        req.ticker, date.today().isoformat(), req.force
-    )
+    runner = request.app.state.runner
+    try:
+        run_id, status, reused = await request.app.state.store.claim(
+            req.ticker, date.today().isoformat(), req.force, runner.has_room
+        )
+    except LimitReached as e:
+        raise HTTPException(status_code=429, detail=str(e)) from e
+    except QueueFull as e:
+        raise HTTPException(status_code=503, detail=str(e), headers={"Retry-After": "300"}) from e
     if not reused:
-        request.app.state.runner.submit(run_id, req.ticker)
+        runner.submit(run_id, req.ticker)  # no await since the claim, so there is still room
     response.headers["Location"] = f"/research/{run_id}"
     return ResearchAccepted(run_id=run_id, ticker=req.ticker, status=status, reused=reused)
 

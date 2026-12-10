@@ -24,9 +24,10 @@ A research run takes a while, so it is a job: submit it, then poll.
 |---|---|
 | `GET /health` | 200, no key needed |
 | `POST /research` `{"ticker":"AAPL"}`, optionally `"force":true` | 202 with `run_id`, `status` and `reused` |
-| `GET /research/{run_id}` | 200 with `status`, and `report`, `summary`, `sources`, `errors`, `usage` when finished; 404 if unknown |
+| `GET /research/{run_id}` | 200 with `status`, and `report`, `summary`, `thesis`, `sources`, `errors`, `usage` when finished; 404 if unknown |
 
 - `summary` has the `headline`, `confidence`, `top_risk` and latest `filing_url`, for the n8n digest.
+- `thesis` has the `headline` and every section's claims, without the evidence appendix, for the Telegram reply.
 - `status` is `queued` or `running` while you wait, then `completed`, `completed_with_warnings` or `failed`.
 - A missing or wrong key is 401; a malformed ticker is 422.
 - One run executes at a time; the rest wait in the order they arrived. A run is failed after `RUN_TIMEOUT_S`

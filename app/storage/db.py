@@ -27,8 +27,10 @@ ADDED_COLUMNS = {
     "errors": "TEXT",  # JSON list
     "usage": "TEXT",  # JSON list, tokens per model call
     "summary": "TEXT",  # JSON object, or NULL when there is no report
+    "thesis": "TEXT",  # JSON object, likewise
 }
-JSON_COLUMNS = ("sources", "errors", "usage")
+JSON_COLUMNS = ("sources", "errors", "usage")  # lists, empty until the run finishes
+OBJECT_COLUMNS = ("summary", "thesis")
 
 UNFINISHED = ("queued", "running")
 INTERRUPTED = "interrupted: the service stopped before the run finished"
@@ -91,7 +93,8 @@ class RunStore:
             run = dict(zip((c[0] for c in cursor.description), row, strict=True))
         for name in JSON_COLUMNS:
             run[name] = json.loads(run[name] or "[]")
-        run["summary"] = json.loads(run["summary"]) if run["summary"] else None
+        for name in OBJECT_COLUMNS:
+            run[name] = json.loads(run[name]) if run[name] else None
         return run
 
     async def start(self, run_id: str, as_of_date: str) -> None:
@@ -111,10 +114,11 @@ class RunStore:
         errors: list[str] | None = None,
         usage: list[dict[str, Any]] | None = None,
         summary: dict[str, Any] | None = None,
+        thesis: dict[str, Any] | None = None,
     ) -> None:
         await self._write(
             "UPDATE runs SET status = ?, report = ?, sources = ?, errors = ?, usage = ?,"
-            " summary = ?, finished_at = CURRENT_TIMESTAMP WHERE run_id = ?",
+            " summary = ?, thesis = ?, finished_at = CURRENT_TIMESTAMP WHERE run_id = ?",
             (
                 status,
                 report,
@@ -122,6 +126,7 @@ class RunStore:
                 json.dumps(errors or []),
                 json.dumps(usage or []),
                 json.dumps(summary) if summary else None,
+                json.dumps(thesis) if thesis else None,
                 run_id,
             ),
         )

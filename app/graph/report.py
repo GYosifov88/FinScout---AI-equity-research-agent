@@ -8,11 +8,13 @@ Coverage gaps and unmet evidence requests are listed there too, but on their own
 `completed`. Anything else listed makes it `completed_with_warnings`: a claim removed or disputed,
 data that could not be had, or a review or revision that did not happen.
 
-The summary (headline, confidence, top risk, latest filing) is what the digest shows. It is
-taken from the claims the report keeps, so nothing removed from the report can reach it.
+Two shorter forms go to chat: the summary (headline, confidence, top risk, latest filing) for
+the digest, and the thesis (every section, without the evidence appendix) for a reply on demand.
+Both are taken from the claims the report keeps, so nothing removed from the report can reach them.
 """
 
 import re
+from collections import Counter
 
 from app.evidence.models import Figure
 from app.evidence.wording import PLACEHOLDER, fill
@@ -103,20 +105,51 @@ def _gaps(critique: dict, figures: dict[str, Figure]) -> list[str]:
     return points
 
 
+def _sentence(claim: Claim, marked: set[int], figures: dict[str, Figure]) -> str:
+    """For chat: no evidence IDs, since the appendix they point to is not sent."""
+    text, _ = fill(claim.text.strip(), figures)
+    return f"{text} (disputed)" if id(claim) in marked else text
+
+
+def _warnings(flagged: Counter[tuple[str, str]]) -> list[str]:
+    """One short line per section and kind of problem: claims removed or disputed, nothing else."""
+    return [
+        f"{HEADINGS.get(section, 'Headline')}: {n} claim{'s' if n > 1 else ''} {what}"
+        for (section, what), n in flagged.items()
+    ]
+
+
+def _thesis_body(
+    kept: dict[str, list[Claim]],
+    marked: set[int],
+    figures: dict[str, Figure],
+    flagged: Counter[tuple[str, str]],
+) -> dict:
+    """Every section in report order; one with no supported claims has an empty list."""
+    headline = [_sentence(c, marked, figures) for c in kept["headline"]]
+    return {
+        "headline": headline[0] if headline else None,
+        "sections": [
+            {"title": title, "claims": [_sentence(c, marked, figures) for c in kept[section]]}
+            for section, title in HEADINGS.items()
+        ],
+        "warnings": _warnings(flagged),
+    }
+
+
 def _summary(
     state: ResearchState,
     kept: dict[str, list[Claim]],
     marked: set[int],
     figures: dict[str, Figure],
 ) -> dict:
-    """Plain sentences, without evidence IDs. A disputed one says so."""
+    """The headline and one risk, preferably an undisputed one."""
 
     def sentence(claims: list[Claim]) -> str | None:
         if not claims:
             return None
         claim = next((c for c in claims if id(c) not in marked), claims[0])
-        text, _ = fill(claim.text.strip(), figures)
-        return f"{text} (disputed)" if id(claim) in marked else text
+        return _sentence(claim, marked, figures)
 
     filings = state.get("filings", [])
     latest = max(filings, key=lambda f: f["report_date"], default=None)
@@ -130,8 +163,8 @@ def _summary(
 
 def _thesis_blocks(
     state: ResearchState,
-) -> tuple[list[str], list[str], list[str], dict | None]:
-    """The report body, the problems with it, its coverage gaps and its summary."""
+) -> tuple[list[str], list[str], list[str], dict]:
+    """The report body, the problems with it, its coverage gaps and its chat forms."""
     thesis = Thesis.model_validate(state["draft"])
     figures = {f["id"]: Figure.model_validate(f) for f in state.get("figures", [])}
     rejected = {(i["section"], i["index"]): i["problems"] for i in state.get("draft_issues", [])}
@@ -142,6 +175,7 @@ def _thesis_blocks(
 
     kept: dict[str, list[Claim]] = {section: [] for section in THESIS_SECTIONS}
     marked: set[int] = set()
+    flagged: Counter[tuple[str, str]] = Counter()  # (section, what happened to a claim)
     issues = []
     for section, index, claim in claims_of(thesis):
         reviews = disputed.pop(f"{section}.{index}", [])
@@ -149,13 +183,16 @@ def _thesis_blocks(
         if problems := rejected.get((section, index)):
             kinds = "; ".join(p.split(":")[0] for p in problems)  # without the unverified values
             issues.append(f"removed a {section} claim that failed the evidence check: {kinds}")
+            flagged[section, "removed (failed the evidence check)"] += 1
             continue
         if reviews and is_numeric(claim):
             issues.append(f"removed a {section} claim with a number the review found {verdicts}")
+            flagged[section, f"removed ({verdicts})"] += 1
             continue
         kept[section].append(claim)
         if reviews:
             marked.add(id(claim))
+            flagged[section, f"disputed ({verdicts})"] += 1
             fixes = " ".join(_comment(r["fix"], figures) for r in reviews)
             issues.append(
                 f'disputed {section} claim "{_excerpt(claim.text, 60)}" ({verdicts}): {fixes}'
@@ -168,7 +205,7 @@ def _thesis_blocks(
         issues.append(f"critic unavailable, support and coverage were not checked: {error}")
     gaps = _gaps(critique, figures)
     if not any(kept.values()):
-        return [], issues, gaps, None
+        return [], issues, gaps, {}
 
     def render(claim: Claim) -> str:
         note = " _(disputed, see Issues)_" if id(claim) in marked else ""
@@ -184,15 +221,19 @@ def _thesis_blocks(
     lines = _evidence_lines(cited, figures, passage_ids(state), urls)
     blocks.append("## Evidence\n" + "\n".join(lines))
     blocks.append("## Sources\n" + "\n".join(f"- S{n}: {u}" for n, u in enumerate(urls, 1)))
-    return blocks, issues, gaps, _summary(state, kept, marked, figures)
+    chat = {
+        "summary": _summary(state, kept, marked, figures),
+        "thesis": _thesis_body(kept, marked, figures, flagged),
+    }
+    return blocks, issues, gaps, chat
 
 
 def finalize(state: ResearchState) -> dict:
     ticker = state["ticker"]
     errors = state.get("errors", [])
-    body, gaps, summary = [], [], None
+    body, gaps, chat = [], [], {}
     if state.get("status") != "failed" and state.get("draft"):
-        body, issues, gaps, summary = _thesis_blocks(state)
+        body, issues, gaps, chat = _thesis_blocks(state)
         errors = [*errors, *issues]
 
     if body:
@@ -212,5 +253,6 @@ def finalize(state: ResearchState) -> dict:
         "sources": sorted(set(state.get("sources", []))),
         "status": status,
         "errors": errors,
-        "summary": summary,
+        "summary": chat.get("summary"),
+        "thesis": chat.get("thesis"),
     }

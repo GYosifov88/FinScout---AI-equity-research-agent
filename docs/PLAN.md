@@ -183,6 +183,15 @@ Setup steps are in [n8n/README.md](../n8n/README.md).
 
 Run in a local n8n 2.50.8 (2026-12-10) against the real API with offline fakes and a fake Telegram: the digest with one good and one unknown ticker, a request from Telegram, the offline message in both workflows, the attempt cap, a non-ticker message, and a stranger's chat (no reply). The triggers were replaced with a manual one and the Sheets node with a no-op, so the schedule, the incoming Telegram webhook and the Google Sheets append have not been run.
 
+### Addition: full thesis on demand (`feat/on-demand-full-thesis`)
+
+- **API:** `GET /research/{run_id}` also returns `thesis` (`headline`, and `sections` with a `title` and `claims`), from the claims the report keeps, without evidence IDs. A disputed claim is marked.
+- **Issues:** `thesis.warnings` has one line per section and kind of problem, for claims removed or disputed only. Workflow B shows them under "Issues"; coverage gaps, evidence requests and other errors stay in the full report.
+- **Workflow B** replies with all six sections and the filing link, split between sections into messages of at most 4096 characters. A run stored before this change has no `thesis` and gets the short reply.
+- **Workflow A** is unchanged: a short block per ticker.
+
+Run in the local n8n with offline fakes and a fake Telegram: a long thesis arrived as three messages in order, and the digest stayed one short message.
+
 ## S4: stretch
 
 - **`feat/s4-hitl`**: `interrupt` before `finalize`, resume endpoint.

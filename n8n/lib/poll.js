@@ -31,6 +31,7 @@ function newRun(ticker, response) {
     done: !accepted,
     attempts: 0,
     summary: null,
+    thesis: null,
     as_of_date: null,
     error: accepted ? null : `not submitted: ${describeFailure(response)}`,
   };
@@ -53,6 +54,7 @@ function pollStep(run, response, maxAttempts) {
       done: true,
       status: body.status,
       summary: body.summary || null,
+      thesis: body.thesis || null,
       as_of_date: body.as_of_date || null,
       error: body.status === 'failed' ? errors[0] || 'the run failed' : null,
     };

@@ -346,7 +346,7 @@ return [{ json: { ticker: parseRequest(message.text) } }];
       ['digest.js'],
       `
 const runs = $input.all().map((item) => item.json);
-return formatDigest(runs, 'FinScout').map((text) => ({ json: { text } }));
+return runs.flatMap(formatThesis).map((text) => ({ json: { text } }));
 `,
     ),
     telegram('Send reply', [3080, 300], '={{ $json.text }}'),

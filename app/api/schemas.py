@@ -37,6 +37,19 @@ class RunSummary(BaseModel):
     filing_url: str | None  # the latest filing read
 
 
+class ThesisSection(BaseModel):
+    title: str
+    claims: list[str]  # empty when none held up
+
+
+class ThesisBody(BaseModel):
+    """The report without its evidence appendix, for a chat reply."""
+
+    headline: str | None
+    sections: list[ThesisSection]
+    warnings: list[str] = []  # claims removed or disputed; runs stored earlier have none
+
+
 class RunResponse(BaseModel):
     """`report` is null until the run finishes, and stays null if it never produced one."""
 
@@ -49,6 +62,7 @@ class RunResponse(BaseModel):
     finished_at: str | None
     report: str | None
     summary: RunSummary | None  # null whenever there is no report
+    thesis: ThesisBody | None  # likewise
     sources: list[str]
     errors: list[str]
     usage: list[dict[str, Any]]  # tokens per model call

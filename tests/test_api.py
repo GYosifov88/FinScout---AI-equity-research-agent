@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api import main
+from app.api.auth import ApiGate
 from app.api.schemas import ResearchRequest
 from app.config import get_settings
 from app.storage.db import INTERRUPTED, RunStore, open_db
@@ -42,7 +43,7 @@ def test_health(client):
 def test_the_api_docs_are_not_served(client, path):
     assert client.get(path).status_code == 404  # even with the key
     del client.headers["X-API-Key"]
-    assert client.get(path).status_code == 404
+    assert client.get(path).status_code == 401  # without it, nothing past /health answers
 
 
 def wait_for_result(client, run_id: str) -> dict:
@@ -99,6 +100,73 @@ def test_research_needs_the_api_key(client, key):
     assert client.post("/research", json={"ticker": "AAPL"}, headers=headers).status_code == 401
     assert client.get("/research/0000", headers=headers).status_code == 401
     assert client.get("/health").status_code == 200
+
+
+def test_without_the_key_the_body_is_not_parsed(client):
+    del client.headers["X-API-Key"]
+
+    # Read, this would be a 422.
+    r = client.post("/research", content=b"{not json", headers={"Content-Type": "application/json"})
+
+    assert r.status_code == 401
+    assert r.headers["www-authenticate"] == "APIKey"
+
+
+@pytest.mark.parametrize("with_key", [False, True])
+def test_a_large_body_is_413(client, with_key):
+    if not with_key:
+        del client.headers["X-API-Key"]
+    body = b'{"ticker": "AAPL", "padding": "' + b"x" * 1024 + b'"}'
+
+    r = client.post("/research", content=body, headers={"Content-Type": "application/json"})
+
+    assert r.status_code == 413
+
+
+def test_a_chunked_body_is_413(client):
+    chunks = iter([b'{"ticker": ', b'"AAPL"}'])  # no length known: httpx sends it chunked
+
+    r = client.post("/research", content=chunks, headers={"Content-Type": "application/json"})
+
+    assert r.status_code == 413
+
+
+def test_a_body_of_the_largest_size_is_allowed(client):
+    body = b'{"ticker": "AAPL"}'.ljust(1024)
+
+    r = client.post("/research", content=body, headers={"Content-Type": "application/json"})
+
+    assert r.status_code == 202
+
+
+@pytest.mark.parametrize(
+    ("headers", "status"),
+    [
+        ([(b"content-length", b"20")], 401),
+        ([(b"content-length", b"5000"), (b"x-api-key", KEY.encode())], 413),
+        ([(b"transfer-encoding", b"chunked")], 413),
+        ([(b"content-length", b"-1")], 413),
+        ([(b"x-api-key", KEY.encode()), (b"x-api-key", b"wrong")], 401),
+    ],
+)
+async def test_the_gate_answers_without_reading_the_body(monkeypatch, headers, status):
+    monkeypatch.setenv("API_KEY", KEY)
+    get_settings.cache_clear()
+    sent = []
+
+    async def app(scope, receive, send):
+        raise AssertionError("the request was let through")
+
+    async def receive():
+        raise AssertionError("the body was read")
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "method": "POST", "path": "/research", "headers": headers}
+    await ApiGate(app)(scope, receive, send)
+
+    assert sent[0]["status"] == status
 
 
 def test_the_service_does_not_start_without_an_api_key(monkeypatch):

@@ -5,7 +5,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
-from app.api.auth import require_api_key
+from app.api.auth import ApiGate, require_api_key
 from app.api.jobs import JobRunner
 from app.api.schemas import ResearchAccepted, ResearchRequest, RunResponse
 from app.config import get_settings
@@ -101,7 +101,8 @@ async def lifespan(app: FastAPI):
 
 # No /docs, /redoc or /openapi.json: they need no key, and the tunnel would publish them.
 app = FastAPI(title="FinScout", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
-# Everything here needs the key. /health stays open, so n8n can tell offline from refused.
+# Every path but /health needs the key, checked before routing (see auth.py) and again here.
+app.add_middleware(ApiGate)
 protected = APIRouter(dependencies=[Depends(require_api_key)])
 
 

@@ -2,7 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { DEFAULT_MAX_ATTEMPTS, newRun, pollStep } = require('../lib/poll');
-const { TELEGRAM_LIMIT, DISCLAIMER, formatRun, formatDigest, sheetRows } = require('../lib/digest');
+const {
+  TELEGRAM_LIMIT,
+  DISCLAIMER,
+  formatRun,
+  formatDigest,
+  formatThesis,
+  sheetRows,
+} = require('../lib/digest');
 const { parseWatchlist, parseRequest } = require('../lib/tickers');
 
 const ACCEPTED = { statusCode: 202, body: { run_id: 'abc', status: 'queued' } };
@@ -13,9 +20,26 @@ const SUMMARY = {
   top_risk: 'Competition is strong.',
   filing_url: 'https://www.sec.gov/Archives/x.htm',
 };
+const THESIS = {
+  headline: SUMMARY.headline,
+  sections: [
+    { title: 'What the company does', claims: ['It sells phones.'] },
+    { title: 'Recent trend', claims: ['Revenue grew 18.0%.', 'Margins widened.'] },
+    { title: 'Bull case', claims: ['Services keep growing.'] },
+    { title: 'Bear case', claims: [] },
+    { title: 'Key risks', claims: ['Competition is strong.'] },
+    { title: 'Valuation in context', claims: ['The P/E is 30.'] },
+  ],
+};
 const FINISHED = {
   statusCode: 200,
-  body: { status: 'completed', summary: SUMMARY, as_of_date: '2026-12-10', errors: [] },
+  body: {
+    status: 'completed',
+    summary: SUMMARY,
+    thesis: THESIS,
+    as_of_date: '2026-12-10',
+    errors: [],
+  },
 };
 
 function poll(responses, maxAttempts) {
@@ -196,4 +220,105 @@ test('a message is read as one ticker or not at all', () => {
   for (const text of ['', '/start', 'AAPL MSFT', 'what about apple?', 'ſ', undefined]) {
     assert.equal(parseRequest(text), null, String(text));
   }
+});
+
+function thesisRun(sections, headline = 'Headline.') {
+  return { ticker: 'AAPL', status: 'completed', summary: SUMMARY, thesis: { headline, sections } };
+}
+
+// Every tag that opens in a message closes in it, and no entity is cut.
+function assertSendable(messages) {
+  for (const message of messages) {
+    assert.ok(message.length <= TELEGRAM_LIMIT, `${message.length} characters`);
+    for (const tag of ['b', 'i', 'a']) {
+      const opened = message.match(new RegExp(`<${tag}[ >]`, 'g')) || [];
+      const closed = message.match(new RegExp(`</${tag}>`, 'g')) || [];
+      assert.equal(opened.length, closed.length, `<${tag}>`);
+    }
+    assert.doesNotMatch(message.replace(/&(amp|lt|gt|quot);/g, ''), /&/);
+  }
+}
+
+test('a reply on demand has every section and the filing link, in one message if it fits', () => {
+  assert.deepEqual(formatThesis(poll([FINISHED], 5)), [
+    [
+      '<b>AAPL</b> · completed · confidence 80% · as of 2026-12-10',
+      '<b>Revenue grew 18.0%.</b>',
+      '<b>What the company does</b>\n• It sells phones.',
+      '<b>Recent trend</b>\n• Revenue grew 18.0%.\n• Margins widened.',
+      '<b>Bull case</b>\n• Services keep growing.',
+      '<b>Bear case</b>\n<i>No supported claims.</i>',
+      '<b>Key risks</b>\n• Competition is strong.',
+      '<b>Valuation in context</b>\n• The P/E is 30.',
+      '<a href="https://www.sec.gov/Archives/x.htm">Latest filing</a>\n' +
+        `<i>${DISCLAIMER}</i>`,
+    ].join('\n\n'),
+  ]);
+});
+
+test('a long thesis is split between sections, and nothing is lost', () => {
+  const sections = THESIS.sections.map(({ title }, s) => ({
+    title,
+    claims: Array.from({ length: 4 }, (_, c) => `Claim ${s}.${c} ${'word '.repeat(80)}end.`),
+  }));
+
+  const messages = formatThesis(thesisRun(sections));
+
+  assert.ok(messages.length > 1);
+  assertSendable(messages);
+  const all = messages.join('\n\n');
+  sections.forEach(({ title }, s) => {
+    // The heading travels with its claims.
+    const home = messages.find((m) => m.includes(`<b>${title}</b>`));
+    for (let c = 0; c < 4; c += 1) assert.ok(home.includes(`Claim ${s}.${c} `));
+  });
+  assert.ok(all.endsWith(`<i>${DISCLAIMER}</i>`));
+});
+
+test('a section longer than a message is split between its claims', () => {
+  const claims = Array.from({ length: 30 }, (_, i) => `Risk ${i}: ${'x'.repeat(300)}.`);
+
+  const messages = formatThesis(thesisRun([{ title: 'Key risks', claims }]));
+
+  assert.ok(messages.length > 1);
+  assertSendable(messages);
+  const bullets = messages.join('\n').match(/• Risk \d+:/g);
+  assert.deepEqual(
+    bullets,
+    claims.map((_, i) => `• Risk ${i}:`),
+  );
+});
+
+test('even a single enormous claim or headline is sent whole, in sendable pieces', () => {
+  const awkward = '"&<> '.repeat(1500); // grows a lot when escaped
+  const unbroken = 'y'.repeat(9000); // nowhere to cut
+
+  for (const text of [awkward, unbroken]) {
+    const messages = formatThesis(thesisRun([{ title: 'Bull case', claims: [text] }], text));
+    assertSendable(messages);
+    const letters = (s) => (s.match(/y|&quot;|"/g) || []).length;
+    const sent = messages.join('').replace(/<a [^>]*>/g, '');
+    assert.equal(letters(sent), 2 * letters(text));
+  }
+});
+
+test('thesis text from the service is escaped', () => {
+  const [message] = formatThesis(
+    thesisRun([{ title: 'R&D', claims: ['<script> & more'] }], 'a < b'),
+  );
+  assert.match(message, /<b>a &lt; b<\/b>/);
+  assert.match(message, /<b>R&amp;D<\/b>\n• &lt;script&gt; &amp; more/);
+});
+
+test('without a thesis the reply is the short form', () => {
+  const failed = { ticker: 'XX', status: 'failed', error: 'no such ticker' };
+  const stored = { ticker: 'AAPL', status: 'completed', summary: SUMMARY, thesis: null };
+  for (const run of [failed, stored, poll([RUNNING], 1)]) {
+    assert.deepEqual(formatThesis(run), formatDigest([run], 'FinScout'));
+  }
+});
+
+test('the digest stays short even when a run carries the whole thesis', () => {
+  const [message] = formatDigest([poll([FINISHED], 5)], 'FinScout digest');
+  assert.doesNotMatch(message, /Bull case|Services keep growing/);
 });

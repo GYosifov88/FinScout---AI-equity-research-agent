@@ -107,3 +107,10 @@ def test_only_the_owners_chat_can_start_a_run():
     workflow = load(FILES[1])
     assert targets(workflow, "Config") == ["Read request"]
     assert "message.chat.id" in nodes(workflow)["Read request"]["parameters"]["jsCode"]
+
+
+def test_a_request_gets_the_whole_thesis_and_the_digest_stays_short():
+    reply = nodes(load(FILES[1]))["Format reply"]["parameters"]["jsCode"]
+    digest = nodes(load(FILES[0]))["Format digest"]["parameters"]["jsCode"]
+    assert "runs.flatMap(formatThesis)" in reply
+    assert "return formatDigest(runs, title)" in digest
